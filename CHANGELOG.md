@@ -7,6 +7,7 @@ Every release note, newest first. Each links to the full note in
 `node scripts/changelog.mjs`; `--check` refuses a stale one in `verify`.
 
 - [`0.2.0`](docs/release-notes/0.2.0.md) — A site's purposes can say how hard their work is, and a device tells its owner when a plan's allowance is u...
+- [`0.2.0-beta.1`](docs/release-notes/0.2.0-beta.1.md) — A prerelease for the hub and the dashboard: model levels and the allowance list, ahead of 0.2.0.
 - [`0.1.7`](docs/release-notes/0.1.7.md) — A Windows device can update itself, and `byollm start` and `byollm stop` are fixed.
 - [`0.1.6`](docs/release-notes/0.1.6.md) — Updates come back up and say what they did, a job outlives a dead device, and `byollm logs`.
 - [`0.1.5`](docs/release-notes/0.1.5.md) — Site tools, images, and two fixes.

@@ -15,7 +15,7 @@ import { DAEMON_VERSION, formatVersion } from "./index.js";
 import { Pairings } from "./pairings.js";
 import { daemonPaths, type DaemonPaths } from "./paths.js";
 import { writeKeptRunningBy } from "./supervised.js";
-import { noSupervisor, removeTemp } from "./test-support.js";
+import { asRecorded, noSupervisor, removeTemp } from "./test-support.js";
 
 /**
  * `byollm status --json` — cloud_016 phase 1, for the tray in its §6.
@@ -327,12 +327,15 @@ describe("the three states", () => {
  * and the temp directory. Everything else is the command's own words.
  */
 const normalised = (text: string) =>
-  text
-    .replace(formatVersion(), "<VERSION>\n")
-    .replace(/^identity: .*$/m, "identity: <FINGERPRINT>")
-    .replace(/^memory guard:[\s\S]*?\n\n/m, "<MEMORY>\n\n")
-    .split(home)
-    .join("<HOME>");
+  asRecorded(
+    text
+      .replace(formatVersion(), "<VERSION>\n")
+      .replace(/^identity: .*$/m, "identity: <FINGERPRINT>")
+      .replace(/^memory guard:[\s\S]*?\n\n/m, "<MEMORY>\n\n")
+      .split(home)
+      .join("<HOME>"),
+    "<HOME>",
+  );
 
 describe("plain byollm status is unchanged", () => {
   it("prints what it printed for a device running under a supervisor", async () => {

@@ -258,3 +258,39 @@ export function watcherWait(
     return new Promise<void>((resolve) => setTimeout(resolve, 0));
   };
 }
+
+/**
+ * A recorded transcript's paths, as the machine running the suite prints
+ * them — #10369, #10371.
+ *
+ * The goldens for setup's transcript and for plain `status` were recorded
+ * where paths are joined with "/". The commands print the platform's own
+ * separator, and that is right: on Windows a person is shown
+ * `C:\Users\…\config.json`. So once a test has swapped its temp directory for
+ * a marker (`<root>`, `<HOME>`), the rest of each path under that marker is
+ * put back into the recording's spelling.
+ *
+ * Only what follows the marker, up to the next white space, is touched. The
+ * command's own words never are, so a wrong word still fails on every
+ * platform. Without this both files failed on windows-latest from the night
+ * they landed, on the separators in ten paths and on nothing else.
+ *
+ * `separator` is the platform's, and is a parameter only so the Windows
+ * branch can be tested where the suite is written, on macOS and Linux.
+ */
+export function asRecorded(
+  text: string,
+  marker: string,
+  separator: string = sep,
+): string {
+  if (separator === "/") return text;
+  return text
+    .split(marker)
+    .map((piece, at) => {
+      if (at === 0) return piece;
+      const end = piece.search(/\s/u);
+      const path = end === -1 ? piece : piece.slice(0, end);
+      return path.split(separator).join("/") + piece.slice(path.length);
+    })
+    .join(marker);
+}

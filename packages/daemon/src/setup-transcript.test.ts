@@ -16,6 +16,7 @@ import {
   type Face,
   type Question,
 } from "./questions.js";
+import { asRecorded } from "./test-support.js";
 
 /**
  * Setup's transcript, character for character — cloud_016 phase 1, ask 2.
@@ -160,7 +161,7 @@ async function golden(
   config: string | undefined,
 ): Promise<void> {
   const body =
-    transcript.split(root).join("<root>") +
+    asRecorded(transcript.split(root).join("<root>"), "<root>") +
     "\n──── config.json ────\n" +
     (config ?? "(not written)\n");
   const file = join(HERE, `${name}.txt`);

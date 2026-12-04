@@ -232,7 +232,8 @@ for.
 haiku when a Claude service is on the device and one of them is not, and the
 models in Codex's cache file that no Codex service runs. It makes no call and
 runs nothing, Codex included. When the Codex that last wrote that file is
-older than 0.172.0, status names no OpenAI model and says to update Codex. It
+older than 0.172.0 and its list has a model left to add, status names no
+OpenAI model and says to update Codex; with nothing left, it says nothing. It
 leaves out a model whose check did not answer, and a model you said no to:
 a no is noted in the same `refused-models.json`, so the line stops. Running
 `byollm services add-models` again offers them all again, and a model Codex

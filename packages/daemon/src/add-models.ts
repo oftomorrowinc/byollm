@@ -278,7 +278,8 @@ export interface AddableModel {
  * a call, so plain `status` and `status --json` can both afford it.
  *
  * `codexBelowFloor` is the version in Codex's own cache file, below
- * {@link CODEX_FLOOR}: then no OpenAI model is named, because the command
+ * {@link CODEX_FLOOR}, when its list has a model this device lacks and has
+ * neither been refused nor declined: then no OpenAI model is named, because the command
  * would make no call for one, and status says to update Codex instead. A
  * cache with no version is not below the floor — the command reads the
  * installed version before any call, and stops there if it must.
@@ -295,16 +296,20 @@ export function whatCanBeAdded(
 } {
   const claude = addableClaudeModels(services, refusals);
   const version = codexCache?.version;
-  const codexBelowFloor =
-    hasBackend(services, CODEX) &&
-    version !== undefined &&
-    !atLeastFloor(version)
-      ? version
-      : undefined;
-  const openai =
-    codexCache === undefined || codexBelowFloor !== undefined
+  // The slugs read at any version, so this is what is left to add whatever
+  // Codex wrote the file. An old Codex with nothing left — every listed
+  // model a service, or the rest refused or declined — says nothing, as a
+  // new one would (Owl, #76493): below the floor the command stops before
+  // its question, so the person could not say no to the update line.
+  const missing =
+    codexCache === undefined
       ? []
       : addableOpenAIModels(services, refusals, codexCache.models);
+  const codexBelowFloor =
+    missing.length > 0 && version !== undefined && !atLeastFloor(version)
+      ? version
+      : undefined;
+  const openai = codexBelowFloor !== undefined ? [] : missing;
   return {
     claude,
     openai,

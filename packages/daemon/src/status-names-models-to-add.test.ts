@@ -266,6 +266,36 @@ describe("OpenAI's: against Codex's own list, from its cache file", () => {
     expect(await addable()).toEqual([]);
   });
 
+  it("an old Codex with nothing missing says nothing", async () => {
+    await device({
+      sol: on("codex-cli", "gpt-6.2-sol"),
+      astra: on("codex-cli", "gpt-6.2-astra"),
+      terra: on("codex-cli", "gpt-5.6-terra"),
+    });
+    await codexCache("0.149.1");
+    const { code, out } = await status();
+    expect(code).toBe(0);
+    expect(out).not.toContain("OpenAI's");
+    expect(out).not.toContain("npm i -g @openai/codex");
+    expect(out).not.toContain("add-models");
+    expect(await addable()).toEqual([]);
+  });
+
+  it("an old Codex whose only missing model was declined says nothing", async () => {
+    await device({
+      sol: on("codex-cli", "gpt-6.2-sol"),
+      terra: on("codex-cli", "gpt-5.6-terra"),
+    });
+    await codexCache("0.149.1");
+    await note({ declined: { "codex-cli": { "gpt-6.2-astra": { at: "x" } } } });
+    const { code, out } = await status();
+    expect(code).toBe(0);
+    expect(out).not.toContain("OpenAI's");
+    expect(out).not.toContain("npm i -g @openai/codex");
+    expect(out).not.toContain("add-models");
+    expect(await addable()).toEqual([]);
+  });
+
   it("a missing cache file names no OpenAI model and does not fail", async () => {
     await device({
       codex: on("codex-cli", "gpt-6.2-sol"),

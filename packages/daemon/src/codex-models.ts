@@ -75,7 +75,7 @@ export type CodexList =
  * order is the file's. `undefined` when the text is not a catalog at all —
  * which is not the same as a catalog with nothing listed in it.
  */
-export function listedModels(text: string): CodexModel[] | undefined {
+function listedModels(text: string): CodexModel[] | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -120,14 +120,43 @@ export function codexFolder(home: string = homedir()): string {
   return join(home, ".codex");
 }
 
+/**
+ * Codex's cache file, read: its listed models, and the version of the Codex
+ * that wrote it — #12052.
+ *
+ * `client_version` is Codex's own field (`"0.172.0"` in the fixture from
+ * Todd's Mac, #11172). It is the one version `byollm status` can know
+ * without running Codex, and it is the version that last wrote the list,
+ * not necessarily the one installed now: a person who has just updated reads
+ * the old one until Codex next runs and rewrites its cache.
+ */
+export interface CodexCache {
+  readonly models: readonly CodexModel[];
+  /** `undefined` when the file has no `client_version` that parses. */
+  readonly version: Semver | undefined;
+}
+
+/** A cache file's text, or `undefined` when it is not a catalog at all. */
+export function readCodexCache(text: string): CodexCache | undefined {
+  const models = listedModels(text);
+  if (models === undefined) return undefined;
+  const written = (JSON.parse(text) as { client_version?: unknown })
+    .client_version;
+  return {
+    models,
+    version:
+      typeof written === "string" ? parseCodexVersion(written) : undefined,
+  };
+}
+
 /** The list Codex fetched and wrote itself, or `undefined`. */
 async function cachedCodexList(
   folder: string = codexFolder(),
-): Promise<CodexModel[] | undefined> {
+): Promise<CodexCache | undefined> {
   const text = await readFile(join(folder, "models_cache.json"), "utf8").catch(
     () => undefined,
   );
-  return text === undefined ? undefined : listedModels(text);
+  return text === undefined ? undefined : readCodexCache(text);
 }
 
 /**
@@ -137,7 +166,7 @@ async function cachedCodexList(
 export interface CodexSource {
   version(): Promise<CodexVersion>;
   /** The cache file only — what `byollm status` reads. Runs nothing. */
-  cached(): Promise<readonly CodexModel[] | undefined>;
+  cached(): Promise<CodexCache | undefined>;
   /** `codex debug models --bundled`'s stdout, or `undefined`. */
   bundled(): Promise<string | undefined>;
 }
@@ -145,7 +174,7 @@ export interface CodexSource {
 export async function readCodexList(source: CodexSource): Promise<CodexList> {
   const cached = await source.cached();
   if (cached !== undefined) {
-    return { kind: "read", from: "cache", models: cached };
+    return { kind: "read", from: "cache", models: cached.models };
   }
   const text = await source.bundled();
   const bundled = text === undefined ? undefined : listedModels(text);

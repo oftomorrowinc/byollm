@@ -12,8 +12,10 @@ import {
   CODEX_FLOOR,
   CODEX_TOO_OLD,
   readCodexList,
+  type CodexCache,
   type CodexModel,
   type CodexSource,
+  type Semver,
 } from "./codex-models.js";
 import type { Face } from "./questions.js";
 import {
@@ -125,9 +127,8 @@ export function addableOpenAIModels(
   listed: readonly CodexModel[],
 ): CodexModel[] {
   if (!hasBackend(services, CODEX)) return [];
-  const refused = refusals.refused[CODEX] ?? {};
   return missingOpenAIModels(services, listed).filter(
-    (model) => !(model.slug in refused),
+    (model) => !answered(refusals, CODEX, model.slug),
   );
 }
 
@@ -153,6 +154,26 @@ export interface Refusals {
       Record<string, { readonly at: string; readonly detail?: string }>
     >
   >;
+  /**
+   * What the person was asked about and said no to — #12052.
+   *
+   * The same shape, by backend then model. `byollm status` leaves these out
+   * as it leaves out what was refused, so a person who has answered is not
+   * asked again on every status. The command itself reads neither: running
+   * it is asking again, and it offers everything the device lacks. A model
+   * Codex lists later was never answered, so status still names it.
+   */
+  readonly declined: Partial<
+    Record<string, Record<string, { readonly at: string }>>
+  >;
+}
+
+/** Already answered on this device: refused by the plan, or declined. */
+function answered(refusals: Refusals, backend: string, model: string): boolean {
+  return (
+    model in (refusals.refused[backend] ?? {}) ||
+    model in (refusals.declined[backend] ?? {})
+  );
 }
 
 export function refusalsPath(configPath: string): string {
@@ -164,18 +185,22 @@ export async function readRefusals(configPath: string): Promise<Refusals> {
     const parsed: unknown = JSON.parse(
       await readFile(refusalsPath(configPath), "utf8"),
     );
-    const refused =
+    const { refused, declined } =
       typeof parsed === "object" && parsed !== null
-        ? (parsed as { refused?: unknown }).refused
-        : undefined;
-    if (typeof refused === "object" && refused !== null) {
-      return { version: 1, refused };
-    }
+        ? (parsed as { refused?: unknown; declined?: unknown })
+        : {};
+    /* Each part is the shape the command writes, or empty: a hand-edited
+       `declined` that is not an object does not cost the refusals. */
+    const map = (value: unknown): Record<string, never> =>
+      typeof value === "object" && value !== null && !Array.isArray(value)
+        ? (value as Record<string, never>)
+        : {};
+    return { version: 1, refused: map(refused), declined: map(declined) };
   } catch {
     /* Absent or unreadable is "nothing refused": the worst a lost note can do
        is let status name a model the person was already told about. */
   }
-  return { version: 1, refused: {} };
+  return { version: 1, refused: {}, declined: {} };
 }
 
 async function writeRefusals(
@@ -184,7 +209,39 @@ async function writeRefusals(
 ): Promise<void> {
   const path = refusalsPath(configPath);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(refusals, null, 2)}\n`);
+  /* `declined` only when there is one, so a note with none reads as it did
+     under #12050 and #12051. */
+  const body =
+    Object.keys(refusals.declined).length === 0
+      ? { version: refusals.version, refused: refusals.refused }
+      : refusals;
+  await writeFile(path, `${JSON.stringify(body, null, 2)}\n`);
+}
+
+/**
+ * `declined` with `adds` put in (a no) or taken out (a yes), by backend.
+ * Empty backends are dropped.
+ */
+function withDeclined(
+  declined: Refusals["declined"],
+  adds: readonly Add[],
+  at: string | undefined,
+): Refusals["declined"] {
+  const next = new Map<string, Map<string, { at: string }>>();
+  for (const [id, entries] of Object.entries(declined)) {
+    next.set(id, new Map(Object.entries(entries ?? {})));
+  }
+  for (const add of adds) {
+    const entries = next.get(add.backend) ?? new Map<string, { at: string }>();
+    next.set(add.backend, entries);
+    if (at === undefined) entries.delete(add.model);
+    else entries.set(add.model, { at });
+  }
+  return Object.fromEntries(
+    [...next]
+      .filter(([, entries]) => entries.size > 0)
+      .map(([id, entries]) => [id, Object.fromEntries(entries)]),
+  );
 }
 
 /**
@@ -200,8 +257,63 @@ export function addableClaudeModels(
   refusals: Refusals,
 ): string[] {
   if (!hasClaude(services)) return [];
-  const refused = refusals.refused[CLAUDE] ?? {};
-  return missingFamilies(services).filter((family) => !(family in refused));
+  return missingFamilies(services).filter(
+    (family) => !answered(refusals, CLAUDE, family),
+  );
+}
+
+/** One model `byollm status` names as addable — `status --json`'s entry. */
+export interface AddableModel {
+  readonly provider: "anthropic" | "openai";
+  /** Claude's family (`sonnet`), or Codex's slug (`gpt-6.2-sol`). */
+  readonly model: string;
+}
+
+/**
+ * Everything `byollm status` says about models to add — #12052, ruled on
+ * #11094 part 4 B and line (e), and #11174 part 2 A and line (c).
+ *
+ * Reads only what it is given: the config's services, the note beside it,
+ * and Codex's cache file as already read. Nothing here runs Codex or makes
+ * a call, so plain `status` and `status --json` can both afford it.
+ *
+ * `codexBelowFloor` is the version in Codex's own cache file, below
+ * {@link CODEX_FLOOR}: then no OpenAI model is named, because the command
+ * would make no call for one, and status says to update Codex instead. A
+ * cache with no version is not below the floor — the command reads the
+ * installed version before any call, and stops there if it must.
+ */
+export function whatCanBeAdded(
+  services: Record<string, ServiceBlock>,
+  refusals: Refusals,
+  codexCache: CodexCache | undefined,
+): {
+  readonly claude: readonly string[];
+  readonly openai: readonly CodexModel[];
+  readonly codexBelowFloor: Semver | undefined;
+  readonly all: readonly AddableModel[];
+} {
+  const claude = addableClaudeModels(services, refusals);
+  const version = codexCache?.version;
+  const codexBelowFloor =
+    hasBackend(services, CODEX) &&
+    version !== undefined &&
+    !atLeastFloor(version)
+      ? version
+      : undefined;
+  const openai =
+    codexCache === undefined || codexBelowFloor !== undefined
+      ? []
+      : addableOpenAIModels(services, refusals, codexCache.models);
+  return {
+    claude,
+    openai,
+    codexBelowFloor,
+    all: [
+      ...claude.map((model) => ({ provider: "anthropic" as const, model })),
+      ...openai.map((m) => ({ provider: "openai" as const, model: m.slug })),
+    ],
+  };
 }
 
 // ── the question ─────────────────────────────────────────────────────────
@@ -526,22 +638,34 @@ export async function addModels(input: {
     mustShow,
     default: "no",
   });
+  const now = input.now ?? (() => new Date());
   if (!said(answer)) {
+    /* A no is noted, so `byollm status` stops naming these (#12052). The
+       config is untouched; the note beside it is the only write. */
+    const refusals = await readRefusals(configPath);
+    await writeRefusals(configPath, {
+      ...refusals,
+      declined: withDeclined(refusals.declined, adds, now().toISOString()),
+    });
+    /* The words are #12050's, unchanged: setup asks this same question, and
+       its transcript is a ruled golden (setup-transcript.test.ts). */
     io.out("  Nothing was checked, and nothing was added.\n");
     return none(0);
   }
 
   const refusals = await readRefusals(configPath);
+  /* A yes takes back an earlier no, whatever the checks find. */
+  const declined = withDeclined(refusals.declined, adds, undefined);
   const notesBy = new Map<string, Map<string, { at: string; detail?: string }>>(
     [CLAUDE, CODEX].map((id) => [
       id,
       new Map(Object.entries(refusals.refused[id] ?? {})),
     ]),
   );
-  const now = input.now ?? (() => new Date());
   const written: Add[] = [];
   const refused: string[] = [];
-  let changedNote = false;
+  let changedNote =
+    JSON.stringify(declined) !== JSON.stringify(refusals.declined);
   for (const add of adds) {
     const plan = PLAN[add.backend] ?? add.backend;
     const noted = notesBy.get(add.backend) ?? new Map();
@@ -586,7 +710,7 @@ export async function addModels(input: {
     for (const [id, entries] of notesBy) {
       if (entries.size > 0) next[id] = Object.fromEntries(entries);
     }
-    await writeRefusals(configPath, { version: 1, refused: next });
+    await writeRefusals(configPath, { version: 1, refused: next, declined });
   }
 
   if (written.length === 0) {

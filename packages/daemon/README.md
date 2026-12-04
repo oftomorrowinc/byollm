@@ -228,6 +228,16 @@ Codex's own line, even when Codex says the model is not available to a
 ChatGPT account: an older Codex says that of models the same plan answers
 for.
 
+`byollm status` names what this command could add: Claude's opus, sonnet or
+haiku when a Claude service is on the device and one of them is not, and the
+models in Codex's cache file that no Codex service runs. It makes no call and
+runs nothing, Codex included. When the Codex that last wrote that file is
+older than 0.172.0, status names no OpenAI model and says to update Codex. It
+leaves out a model whose check did not answer, and a model you said no to:
+a no is noted in the same `refused-models.json`, so the line stops. Running
+`byollm services add-models` again offers them all again, and a model Codex
+lists later is named, since nobody has said no to it.
+
 A job's `kind` selects a route **you defined**, and a job can never name a
 model, a URL, a path or a flag — there is no field on the wire for any of
 them. It cannot name one of your services either: a site declares what it
@@ -411,7 +421,7 @@ A tray icon, a script, or anything else that would otherwise have to read
 
 ```console
 $ byollm status --json
-{"format":1,"state":"running","daemonVersion":"0.1.7","services":["claude","studio"],"autoUpdate":true,"paired":true,"appNodeOutdated":false}
+{"format":1,"state":"running","daemonVersion":"0.1.7","services":["claude","studio"],"autoUpdate":true,"paired":true,"appNodeOutdated":false,"addableModels":[{"provider":"anthropic","model":"haiku"}]}
 ```
 
 It opens no port and starts nothing: it reads what the daemon already writes,
@@ -427,6 +437,7 @@ prints one line on stdout, and exits 0, as `byollm status` does. Plain
 | `autoUpdate`    | whether this device updates itself                                                |
 | `paired`        | whether it is paired with any app                                                 |
 | `appNodeOutdated` | the daemon runs on the BYOLLM app's own Node and it is older than this release calls safe; `false` otherwise, always on your own Node |
+| `addableModels` | what `byollm status` names as addable, each `{ "provider": "anthropic" \| "openai", "model": "…" }`: Claude's family or Codex's id. Empty when there is nothing to add; a reader from before it reads its absence as empty |
 
 The three words:
 

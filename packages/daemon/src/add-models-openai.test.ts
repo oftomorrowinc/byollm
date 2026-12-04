@@ -20,9 +20,9 @@ import {
   CODEX_FLOOR,
   CODEX_TOO_OLD,
   codexFolder,
-  listedModels,
   machineCodex,
   parseCodexVersion,
+  readCodexCache,
   readCodexList,
   type CodexSource,
 } from "./codex-models.js";
@@ -107,7 +107,7 @@ function codexAt(
       const body =
         "cached" in list ? cachedText : await readFile(CACHE, "utf8");
       if (body === undefined) return undefined;
-      return listedModels(body);
+      return readCodexCache(body);
     },
     bundled: () => {
       ran.push("bundled");

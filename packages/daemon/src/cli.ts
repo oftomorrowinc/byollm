@@ -4,12 +4,12 @@ import { access } from "node:fs/promises";
 import { emphasise, terminalContext } from "./emphasis.js";
 import { backendVerifier, setModel, showModel } from "./model.js";
 import {
-  addableClaudeModels,
-  addableOpenAIModels,
   addModels,
   readRefusals,
+  whatCanBeAdded,
+  type AddableModel,
 } from "./add-models.js";
-import { machineCodex, type CodexSource } from "./codex-models.js";
+import { CODEX_FLOOR, machineCodex, type CodexSource } from "./codex-models.js";
 import { preflight } from "./preflight.js";
 import { HANDED_OFF_SAYS, offerInbox, update } from "./update.js";
 import { realUpdateDeps, type Host } from "./update-deps.js";
@@ -52,6 +52,7 @@ import {
   readExistingConfig,
   summarise,
   writeManaged,
+  type ServiceBlock,
 } from "./services-manage.js";
 import type { BackendId } from "@byollm/protocol";
 import { backendDescriptor, backendName, classifyCost } from "@byollm/protocol";
@@ -503,7 +504,7 @@ export async function runCli(
       /* `--json` is the only argument it reads. Anything else is ignored, as
          it always was, so plain `status` returns what it returned. */
       return rest.includes("--json")
-        ? commandStatusJson(paths, io, service)
+        ? commandStatusJson(paths, io, service, options.codex ?? machineCodex())
         : commandStatus(paths, io, service, options.codex ?? machineCodex());
     case "log":
       return commandLog(paths, rest, io);
@@ -3638,6 +3639,37 @@ export interface StatusJson {
    * a tray from before it reads its absence as false.
    */
   readonly appNodeOutdated: boolean;
+  /**
+   * The models plain `status` names as addable, each with its provider —
+   * #12052, ruled on #11094 part 4 B and #11174 line (c). Claude's are
+   * families (`sonnet`), OpenAI's are Codex's slugs; none was refused or
+   * declined on this device, and below Codex's floor no OpenAI one is
+   * listed. Empty when there is nothing to add. Added to format 1; a tray
+   * from before it reads its absence as an empty list.
+   */
+  readonly addableModels: readonly AddableModel[];
+}
+
+/**
+ * What can be added, from the config, the note beside it and Codex's cache
+ * file — #12052. Runs nothing: `codex.cached()` is a file read, and only
+ * when a Codex service is configured.
+ */
+async function addable(
+  paths: DaemonPaths,
+  configured: boolean,
+  services: Record<string, ServiceBlock>,
+  codex: CodexSource,
+): Promise<ReturnType<typeof whatCanBeAdded> | undefined> {
+  if (!configured) return undefined;
+  const hasCodex = Object.values(services).some(
+    (block) => block["type"] === "codex-cli",
+  );
+  return whatCanBeAdded(
+    services,
+    await readRefusals(paths.config),
+    hasCodex ? await codex.cached() : undefined,
+  );
 }
 
 /**
@@ -3658,6 +3690,7 @@ async function commandStatusJson(
   paths: DaemonPaths,
   io: CliIo,
   service: ServiceIo,
+  codex: CodexSource,
 ): Promise<ExitCode> {
   const loaded = await loadConfig(paths.config);
   const configured = await exists(paths.config);
@@ -3699,6 +3732,9 @@ async function commandStatusJson(
         platform: service.platform,
         beat,
       })) !== undefined,
+    addableModels:
+      (await addable(paths, configured, loaded.config.services, codex))?.all ??
+      [],
   };
   io.out(`${JSON.stringify(status)}\n`);
   return 0;
@@ -4058,33 +4094,29 @@ async function commandStatus(
    * for is left out (`refused-models.json`, beside the config), so this does
    * not keep offering what was just refused.
    */
-  if (configured) {
-    const refusals = await readRefusals(paths.config);
-    const addable = addableClaudeModels(loaded.config.services, refusals);
-    if (addable.length > 0) {
-      io.out(
-        `  + Claude's ${addable.join(", ")} can be added as services of your own\n` +
-          "      byollm services add-models    asks before it checks anything\n",
-      );
-    }
-    /* OpenAI's, from Codex's cache file only — #12051. Status runs no Codex
-       subcommand and makes no call; with no cache file it names none, and
-       the command is where the version and the fallback are asked. */
-    const hasCodex = Object.values(loaded.config.services).some(
-      (block) => block.type === "codex-cli",
+  const adds = await addable(paths, configured, loaded.config.services, codex);
+  if (adds !== undefined && adds.claude.length > 0) {
+    io.out(
+      `  + Claude's ${adds.claude.join(", ")} can be added as services of your own\n` +
+        "      byollm services add-models    asks before it checks anything\n",
     );
-    const listed = hasCodex ? await codex.cached() : undefined;
-    const openai =
-      listed === undefined
-        ? []
-        : addableOpenAIModels(loaded.config.services, refusals, listed);
-    if (openai.length > 0) {
-      io.out(
-        `  + ${String(openai.length)} of OpenAI's models in Codex's list can be added as services of your own:\n` +
-          `      ${openai.map((m) => m.slug).join(", ")}\n` +
-          "      byollm services add-models    asks before it checks anything\n",
-      );
-    }
+  }
+  /* OpenAI's, from Codex's cache file only — #12051, #12052. Status runs no
+     Codex subcommand and makes no call; with no cache file it names none,
+     and the command is where the installed version and the fallback list
+     are read. */
+  if (adds?.codexBelowFloor !== undefined) {
+    io.out(
+      `  + OpenAI's models in Codex's list need Codex ${CODEX_FLOOR} or later; ` +
+        `Codex ${adds.codexBelowFloor.join(".")} wrote it\n` +
+        "      npm i -g @openai/codex    then byollm services add-models\n",
+    );
+  } else if (adds !== undefined && adds.openai.length > 0) {
+    io.out(
+      `  + ${String(adds.openai.length)} of OpenAI's models in Codex's list can be added as services of your own:\n` +
+        `      ${adds.openai.map((m) => m.slug).join(", ")}\n` +
+        "      byollm services add-models    asks before it checks anything\n",
+    );
   }
 
   /**

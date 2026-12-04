@@ -202,14 +202,46 @@ describe("byollm services add-models", () => {
       configPath: d.config,
       io: io.face,
       verifier,
+      now: NOW,
     });
     expect(calls).toEqual([]);
     expect(result.added).toEqual([]);
     expect(await readFile(d.config)).toEqual(before);
-    expect(existsSync(refusalsPath(d.config))).toBe(false);
+    /* The no is noted beside the config, so status stops naming them
+       (#12052); nothing was refused, because nothing was checked. */
+    expect(JSON.parse(await readFile(refusalsPath(d.config), "utf8"))).toEqual({
+      version: 1,
+      refused: {},
+      declined: {
+        "claude-cli": {
+          sonnet: { at: "2026-12-04T15:01:00.000Z" },
+          haiku: { at: "2026-12-04T15:01:00.000Z" },
+        },
+      },
+    });
     expect(io.transcript()).toContain(
       "Nothing was checked, and nothing was added.",
     );
+    /* And status, having been answered, names neither. */
+    expect(
+      addableClaudeModels(
+        { claude: claudeOn("opus") },
+        await readRefusals(d.config),
+      ),
+    ).toEqual([]);
+
+    /* Asking again still offers both, and a yes takes the no back. */
+    const again = person(["y"]);
+    const second = plan({});
+    await addModels({
+      configPath: d.config,
+      io: again.face,
+      verifier: second.verifier,
+      now: NOW,
+    });
+    expect(again.asked[0]?.words).toBe("Add sonnet and haiku?");
+    expect(second.calls).toEqual(["claude-cli:sonnet", "claude-cli:haiku"]);
+    expect((await readRefusals(d.config)).declined).toEqual({});
   });
 
   it("Enter is no", async () => {
@@ -305,6 +337,7 @@ describe("byollm services add-models", () => {
           },
         },
       },
+      declined: {},
     });
     /* And status leaves it out. */
     expect(
@@ -337,7 +370,11 @@ describe("byollm services add-models", () => {
     );
     expect(calls).toEqual(["claude-cli:haiku"]);
     expect(result.added).toEqual(["claude-haiku"]);
-    expect(await readRefusals(d.config)).toEqual({ version: 1, refused: {} });
+    expect(await readRefusals(d.config)).toEqual({
+      version: 1,
+      refused: {},
+      declined: {},
+    });
 
     /* And a third has nothing to ask. */
     const third = person([]);

@@ -31,6 +31,12 @@ const Stored = z.record(
         kind: z.literal("signed-out"),
         detail: z.string().optional(),
       }),
+      z.object({
+        kind: z.literal("not-answering"),
+        model: z.string(),
+        detail: z.string().optional(),
+        since: z.number().int().positive().optional(),
+      }),
       z.object({ kind: z.literal("missing") }),
       /* B098. Stopped and unstartable is not the same as absent, and the
          file `byollm status` reads has to be able to tell them apart. */

@@ -47,6 +47,26 @@ describe("the canary's call sites", () => {
     );
   });
 
+  it("is spent once for each subscription at start, not once for each service", () => {
+    /**
+     * #11174 part 5 B, #12049. The start check runs behind the pass's
+     * per-subscription answer: once a subscription has answered, or has said
+     * it is signed out, its other services are not asked. Mutating the gate
+     * away puts a call on every model somebody adds, which is the cost this
+     * rule was ruled to remove — and the runner's tests catch the behaviour;
+     * this catches a second, ungated call site appearing beside it.
+     */
+    const runner = src("./runner.ts");
+    const calls = [...runner.matchAll(/backend\.canary\(/g)].map(
+      (match) => match.index,
+    );
+    // The minute's recheck of a withdrawn service, and the start check.
+    expect(calls).toHaveLength(2);
+    const start = calls[1] ?? 0;
+    const before = runner.slice(start - 1_500, start);
+    expect(before).toContain("subscription.get(route.backendId)");
+  });
+
   it("has no other caller quietly spending one", () => {
     // Every place in the package that asks, counted. A third call site is not
     // forbidden — enablement is a legitimate second one — but it must be

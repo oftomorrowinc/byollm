@@ -3249,6 +3249,23 @@ function report(origin: string, event: RunnerEvent, io: CliIo): void {
           `work.\n`,
       );
       break;
+    case "service-not-answering":
+      /* No sign-in and no plan — #11174 line 7 ix and #10860 point 3. The
+         account is signed in; this model did not answer, and nothing here
+         can tell a retired id from a plan that lacks it from a CLI that is
+         too old. So it says what happened and what the device does next. */
+      io.err(
+        `${at} ${host} ${event.service} (${event.model}) did not answer — ` +
+          `it has stopped taking work.\n` +
+          `    ${event.detail}\n` +
+          `    Checked again every minute; offered again once it answers.\n`,
+      );
+      break;
+    case "service-answering":
+      io.err(
+        `${at} ${host} ${event.service} answers again — it is taking work.\n`,
+      );
+      break;
     case "service-out-of-quota":
       /*
        * Names no command, because there is not one — 019 §3.2.
@@ -5565,7 +5582,9 @@ async function commandServices(
        */
       const probed = runner.serviceStates.get(route.service)?.state;
       const detail =
-        probed?.kind === "signed-out" || probed?.kind === "blocked"
+        probed?.kind === "signed-out" ||
+        probed?.kind === "blocked" ||
+        probed?.kind === "not-answering"
           ? probed.detail
           : undefined;
       const hint = await diagnoseRoute({

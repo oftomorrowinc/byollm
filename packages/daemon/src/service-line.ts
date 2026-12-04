@@ -19,6 +19,29 @@ export type ServiceState =
   | { readonly kind: "answers"; readonly model: string }
   /** The binary is there; the credentials are not. */
   | { readonly kind: "signed-out"; readonly detail?: string | undefined }
+  /**
+   * Signed in, and this model did not answer its check — #11174 line 7 ix.
+   *
+   * Every failed check was called "signed out", whatever the CLI said, and
+   * sent somebody to a terminal to sign in to an account that was fine. This
+   * is the state for every failure the CLI's words do not show to be a
+   * sign-in: a refused model, a timeout, a crash. It offers no remedy,
+   * because there is not one to offer from here, and it never says the plan
+   * lacks the model — #10860 point 3: a model that did not answer is "not
+   * checked", never "not on your plan". Codex 0.149.1 refused a model in
+   * words that read like a plan problem and was only out of date (#71566).
+   *
+   * Withdrawn, not paused: it is out of the capabilities so a Default steps
+   * down a level, and it is checked again each minute until it answers.
+   */
+  | {
+      readonly kind: "not-answering";
+      readonly model: string;
+      /** The CLI's own line, owner-only. */
+      readonly detail?: string | undefined;
+      /** Epoch ms of the first failure in this run of failures. */
+      readonly since?: number | undefined;
+    }
   /** The config names a binary this machine does not have. */
   | { readonly kind: "missing" }
   /**
@@ -154,6 +177,20 @@ export function serviceLine(input: {
       const remedy = input.signIn ?? "sign it in";
       return {
         line: `${service} — needs sign-in on ${device}: ${remedy}`,
+        ...(state.detail === undefined ? {} : { detail: state.detail }),
+      };
+    }
+    case "not-answering": {
+      /* Which model, that it did not answer, since when, and that the device
+         keeps trying — the four things somebody needs to decide whether to
+         wait or to change the model. No sign-in, and no plan. */
+      const since =
+        state.since === undefined ? "" : ` since ${clockTime(state.since)}`;
+      return {
+        line:
+          `${service} — ${state.model} did not answer its check on ` +
+          `${device}${since}; not offered, and ${device} tries it again ` +
+          `every minute`,
         ...(state.detail === undefined ? {} : { detail: state.detail }),
       };
     }

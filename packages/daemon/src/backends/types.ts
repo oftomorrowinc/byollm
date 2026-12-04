@@ -229,6 +229,16 @@ export interface BackendHealth {
   readonly models: readonly string[];
   /** Why it is unhealthy — shown verbatim in `byollm status`. */
   readonly detail?: string;
+  /**
+   * How a canary failed, when it was one — #11174 line 7 ix.
+   *
+   * Every failed check was called "signed out", whatever the CLI said. The
+   * code is what lets the runner say so only when it is so: `unauthorized`
+   * is a sign-in; anything else is a model that did not answer its check.
+   * Absent where no call was made, and read as today's sign-in by a runner
+   * that is handed a check without one.
+   */
+  readonly failure?: BackendErrorCode;
 }
 
 /**

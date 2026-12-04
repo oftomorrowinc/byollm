@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { quotaBlock, type Observation } from "./quota.js";
+import { modelRefusal } from "./model-refusal.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,6 +79,8 @@ export interface ProcessJob {
   readonly now?: () => number;
   /** The observations to classify against. Tests own their own strings. */
   readonly corpus?: readonly Observation[];
+  /** The recorded model refusals to classify against — model-refusal.ts. */
+  readonly modelRefusals?: readonly Observation[];
 }
 
 export async function runProcessJob(job: ProcessJob): Promise<BackendResult> {
@@ -400,6 +403,23 @@ function spawnIn(job: ProcessJob, scratch: string): Promise<BackendResult> {
          */
         const blocked = quotaBlock(said, (job.now ?? Date.now)(), job.corpus);
         const authFailed = blocked === undefined && isAuthFailure(said);
+        /* The model refused, after quota and sign-in — #11174 line (b).
+           Last because its remedy is the mildest: nothing to sign in to and
+           no clock, only a check again in a minute. Observed sentences only
+           (model-refusal.ts); an unknown one stays `backend-error`. */
+        const refused =
+          blocked === undefined && !authFailed
+            ? modelRefusal(said, job.modelRefusals)
+            : undefined;
+        if (refused !== undefined) {
+          finish({
+            ok: false,
+            code: "model-not-found",
+            message: `${displayName} refused the model: ${refused}`,
+            durationMs,
+          });
+          return;
+        }
         finish({
           ok: false,
           code:

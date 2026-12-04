@@ -422,7 +422,12 @@ export class ClaudeCliBackend implements Backend {
     });
     return result.ok
       ? { healthy: true, models: [] }
-      : { healthy: false, models: [], detail: result.message };
+      : {
+          healthy: false,
+          models: [],
+          detail: result.message,
+          failure: result.code,
+        };
   }
 
   async health(): Promise<BackendHealth> {

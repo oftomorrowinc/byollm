@@ -418,6 +418,26 @@ export type RunnerEvent =
       readonly type: "service-signed-in";
       readonly service: string;
     }
+  /**
+   * A service's model did not answer, so it is no longer advertised —
+   * #11174 part 5 B.
+   *
+   * Its own event rather than `service-not-signed-in`, because that one tells
+   * somebody to go and sign in, and this account is signed in: the model was
+   * refused, or the check did not answer for another reason. It is withdrawn
+   * so a Default steps down a level, and checked again each minute.
+   */
+  | {
+      readonly type: "service-not-answering";
+      readonly service: string;
+      readonly model: string;
+      readonly detail: string;
+    }
+  /** And the other half: its check answered, so it is offered again. */
+  | {
+      readonly type: "service-answering";
+      readonly service: string;
+    }
   | {
       readonly type: "service-out-of-quota";
       readonly service: string;
@@ -848,6 +868,17 @@ export class Runner {
 
   readonly #unauthenticated = new Set<string>();
   /**
+   * Services whose model did not answer, and since when — #11174 part 5 B.
+   *
+   * Apart from `#unauthenticated` because the sentence is different — this
+   * account is signed in — and apart from `#blocked` because the recovery is
+   * different: a blocked service waits for a clock and goes in the
+   * heartbeat's `paused` list, which makes its family wait (#11174 line
+   * 7 iv). A service here has to be absent, so a Default steps down. It is
+   * asked again on the same minute a signed-out one is.
+   */
+  readonly #unanswered = new Map<string, number>();
+  /**
    * Services out of quota, and when each expects to be back — 019 §3.2.
    *
    * Kept apart from `#unauthenticated` because the two states recover
@@ -1124,7 +1155,10 @@ export class Runner {
 
   #recoveryIsDue(): boolean {
     const now = this.#now();
-    for (const service of this.#unauthenticated) {
+    for (const service of [
+      ...this.#unauthenticated,
+      ...this.#unanswered.keys(),
+    ]) {
       if (now >= (this.#authRecheckAt.get(service) ?? 0)) return true;
     }
     for (const [service, until] of this.#blocked) {
@@ -1147,6 +1181,66 @@ export class Runner {
    */
   #forgetProbe(): void {
     this.#probed = undefined;
+  }
+
+  /**
+   * Withdraw a service whose subscription is signed out, at start.
+   *
+   * Checked again on the minute, not on the first tick: a start that has
+   * just heard "not signed in" learns nothing new ten seconds later.
+   */
+  #withdrawSignedOut(
+    service: string,
+    detail: string,
+    remedy: { signIn?: string },
+  ): void {
+    this.serviceStates.set(service, {
+      state: { kind: "signed-out", detail },
+      ...remedy,
+    });
+    this.#unauthenticated.add(service);
+    this.#authRecheckAt.set(service, this.#now() + AUTH_RECHECK_MS);
+    this.#withdrawnReport.set(service, {
+      state: { kind: "signed-out", detail },
+      ...remedy,
+    });
+    this.#options.onEvent?.({
+      type: "service-not-signed-in",
+      service,
+      detail,
+    });
+  }
+
+  /**
+   * Withdraw a service whose model did not answer — #11174 part 5 B.
+   *
+   * From a failed start check or from a job the CLI refused for its model.
+   * Absent from the next capabilities, not in `paused`, and asked again with
+   * the check call each minute ({@link AUTH_RECHECK_MS}), as a failed start
+   * check always was. `since` is kept across repeats, so the owner reads how
+   * long it has been, not when it last failed.
+   */
+  #withdrawUnanswered(
+    service: string,
+    model: string,
+    detail: string,
+    remedy: { signIn?: string } = {},
+  ): ServiceReport {
+    const since = this.#unanswered.get(service) ?? this.#now();
+    this.#unanswered.set(service, since);
+    this.#authRecheckAt.set(service, this.#now() + AUTH_RECHECK_MS);
+    const report = this.#noteServiceState(service, {
+      ...remedy,
+      state: { kind: "not-answering", model, detail, since },
+    });
+    this.#withdrawnReport.set(service, report);
+    this.#options.onEvent?.({
+      type: "service-not-answering",
+      service,
+      model,
+      detail,
+    });
+    return report;
   }
 
   async detectCapabilities(
@@ -1193,12 +1287,37 @@ export class Runner {
      * every kind that service answers.
      */
     const probed = new Map<string, boolean>();
+    /**
+     * One start check for each subscription — #11174 part 5 B.
+     *
+     * Keyed by backend id, because that is what a subscription is on one
+     * device: every `claude-cli` service runs the same `claude` binary with
+     * the same `HOME`, so they share one sign-in, and the same for
+     * `codex-cli`. The first service of each in the config is checked; the
+     * others are trusted until a job fails on one.
+     *
+     * - `answered`: a check succeeded, so the rest are advertised unasked.
+     * - `signed-out`: a check failed on a sign-in, so the rest are withdrawn
+     *   unasked — one sign-in, one answer.
+     * - absent: nothing has answered yet, so the next service is checked. A
+     *   check that failed for another reason withdraws that service only.
+     */
+    const subscription = new Map<
+      BackendId,
+      | { readonly kind: "answered" }
+      | { readonly kind: "signed-out"; readonly detail: string }
+    >();
+    /** Services lifted by a recheck in this pass: already asked, just now. */
+    const recheckedNow = new Set<string>();
 
     for (const route of this.#options.loaded.routes) {
       // Withdrawn on an auth failure, before the backend is asked anything.
       // The probe would say healthy — `--version` needs no credentials — which
       // is the whole reason this set exists.
-      if (this.#unauthenticated.has(route.service)) {
+      if (
+        this.#unauthenticated.has(route.service) ||
+        this.#unanswered.has(route.service)
+      ) {
         /*
          * Carried across the rebuild, like the block — tick-1 rider.
          *
@@ -1252,13 +1371,20 @@ export class Runner {
         // Signed back in. Everything that made it withdrawn is forgotten, and
         // the pass below fills its entry from a live probe rather than from
         // the memory of a fault it no longer has.
-        this.#unauthenticated.delete(route.service);
+        const wasSignedOut = this.#unauthenticated.delete(route.service);
+        this.#unanswered.delete(route.service);
         this.#withdrawnReport.delete(route.service);
         this.#authRecheckAt.delete(route.service);
         this.#options.onEvent?.({
-          type: "service-signed-in",
+          type: wasSignedOut ? "service-signed-in" : "service-answering",
           service: route.service,
         });
+        /* It just answered a real check, so the start pass below must not
+           spend a second one on it, and its subscription has answered. */
+        recheckedNow.add(route.service);
+        if (options.canary === true) {
+          subscription.set(route.backendId, { kind: "answered" });
+        }
       }
       /*
        * Blocked until the clock says otherwise, and then advertised again
@@ -1423,23 +1549,51 @@ export class Runner {
           });
         }
 
-        if (usable && options.canary === true && backend.canary !== undefined) {
-          const proof = await backend.canary(route.model);
-          if (!proof.healthy) {
+        if (
+          usable &&
+          options.canary === true &&
+          backend.canary !== undefined &&
+          !recheckedNow.has(route.service)
+        ) {
+          const known = subscription.get(route.backendId);
+          if (known?.kind === "answered") {
+            /* Trusted, not checked — part 5 B. Said as `unknown`, which
+               renders as a working service and claims no check was made. */
             this.serviceStates.set(route.service, {
-              state: {
-                kind: "signed-out",
-                ...(proof.detail === undefined ? {} : { detail: proof.detail }),
-              },
+              state: { kind: "unknown", model: route.model },
               ...remedy,
             });
+          } else if (known?.kind === "signed-out") {
+            /* One sign-in for the whole subscription: asking again would
+               spend a spawn to hear the same answer. */
+            this.#withdrawSignedOut(route.service, known.detail, remedy);
             usable = false;
-            this.#unauthenticated.add(route.service);
-            this.#options.onEvent?.({
-              type: "service-not-signed-in",
-              service: route.service,
-              detail: proof.detail ?? "the check call did not succeed",
-            });
+          } else {
+            const proof = await backend.canary(route.model);
+            const detail = proof.detail ?? "the check call did not succeed";
+            if (proof.healthy) {
+              subscription.set(route.backendId, { kind: "answered" });
+            } else if (
+              proof.failure === undefined ||
+              proof.failure === "unauthorized"
+            ) {
+              /* A sign-in, in the CLI's own words — the state and its remedy
+                 as they were. A check that carries no code is read as today
+                 read every failure. */
+              subscription.set(route.backendId, { kind: "signed-out", detail });
+              this.#withdrawSignedOut(route.service, detail, remedy);
+              usable = false;
+            } else {
+              /* Anything else is this model, not the account: withdraw this
+                 one and let the next of the subscription be checked. */
+              this.#withdrawUnanswered(
+                route.service,
+                route.model,
+                detail,
+                remedy,
+              );
+              usable = false;
+            }
           }
         }
         probed.set(route.service, usable);
@@ -2831,6 +2985,31 @@ export class Runner {
           type: "service-not-signed-in",
           service: route.service,
           detail: result.message,
+        });
+      }
+
+      /**
+       * A job the CLI refused for its model withdraws its service — #11174
+       * part 5 B and line (b).
+       *
+       * Before this it was `backend-error`: the runner forgot its probe, the
+       * next probe was `--version`, which a retired model passes, and the
+       * service was advertised again — so every job for that model failed
+       * until a restart. Now it leaves the capabilities at the next
+       * heartbeat, the hub's Default steps down a level, and the check call
+       * asks again each minute.
+       *
+       * Only on a backend with a check to ask with. A local or metered
+       * server has none, and a check there can load a model or cost money,
+       * so its `model-not-found` stays what it was.
+       */
+      if (
+        !result.ok &&
+        result.code === "model-not-found" &&
+        backend.canary !== undefined
+      ) {
+        this.#withdrawUnanswered(route.service, route.model, result.message, {
+          ...(backend.signIn === undefined ? {} : { signIn: backend.signIn }),
         });
       }
 

@@ -80,6 +80,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "daemon/src/backends/quota.ts: observedQuotaCorpus":
     "the adversarial corpus B058 requires: real observed strings, kept beside " +
     "the parser they were observed against rather than in a fixture folder",
+  "daemon/src/backends/model-refusal.ts: observedModelRefusals":
+    "the recorded refusals #11174 line (b) requires: real CLI output, kept " +
+    "beside the matcher, and tested so each entry matches what it was filed from",
   "protocol/src/musts.ts: RETIRED_MUSTS":
     "history, and load-bearing history — a MUST that was retired must not be " +
     "silently re-used, so the list outlives its callers on purpose",

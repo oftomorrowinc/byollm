@@ -3,6 +3,7 @@ import type { BackendClass, BackendId } from "@byollm/protocol";
 import { childEnv, resolveCliLaunch } from "./claude-cli.js";
 import { isAuthFailure, runProcessJob } from "./process-backend.js";
 import { quotaBlock, type Observation } from "./quota.js";
+import { modelRefusal } from "./model-refusal.js";
 import { loginCommandFor } from "../login.js";
 import type {
   StopReasonMapping,
@@ -179,6 +180,12 @@ function classifyFailure(
   }
   if (isAuthFailure(message)) {
     return { code: "unauthorized" };
+  }
+  /* The model refused — #11174 line (b), from the recorded Codex 0.149.1
+     sentence only. Read from the same terminal event as the two above, so a
+     model's answer that quotes the sentence cannot withdraw anything. */
+  if (modelRefusal(message) !== undefined) {
+    return { code: "model-not-found" };
   }
   return { code: "backend-error" };
 }
@@ -402,7 +409,12 @@ export class CodexCliBackend implements Backend {
     });
     return result.ok
       ? { healthy: true, models: [] }
-      : { healthy: false, models: [], detail: result.message };
+      : {
+          healthy: false,
+          models: [],
+          detail: result.message,
+          failure: result.code,
+        };
   }
 
   async execute(request: BackendRequest): Promise<BackendResult> {

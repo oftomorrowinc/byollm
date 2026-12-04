@@ -213,8 +213,10 @@ describe("codex terminal outcomes", () => {
   /* Observed, not imagined: codex-cli 0.149.1, asked for a model a ChatGPT
      account cannot use. Recorded verbatim because it is the only sample of
      the real failure shape we hold — the provider's HTTP error stringified
-     whole into `message` — and because it must stay a plain backend error.
-     It is a refusal of one model, not a statement about the subscription. */
+     whole into `message`. It is a refusal of one model, not a statement
+     about the subscription: neither quota nor sign-in, and since #11174
+     part 5 B it is `model-not-found`, which withdraws that one service and
+     lets a Default step down. */
   it("keeps an observed provider refusal out of the quota class", () => {
     const observed = JSON.stringify({
       type: "error",
@@ -233,7 +235,7 @@ describe("codex terminal outcomes", () => {
           { type: "turn.failed", error: { message: observed } },
         ),
       ),
-    ).toMatchObject({ ok: false, code: "backend-error" });
+    ).toMatchObject({ ok: false, code: "model-not-found" });
   });
 
   it("never classifies model prose as a provider failure", () => {

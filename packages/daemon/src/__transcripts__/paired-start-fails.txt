@@ -32,8 +32,8 @@ Claude's other models
   This adds Claude's sonnet and haiku to this device, as services of your
   own: claude-sonnet and claude-haiku.
 
-  Each is checked first with one real call on your Claude plan, about 6
-  seconds and half a cent each. If you say no, nothing is checked.
+  Each is checked first with one real call on your Claude plan and will take
+  about 6 seconds.
 
   Sites you left on Default at byollm.cloud may start using these models for
   some of their work. Sites where you picked a model yourself do not change.

@@ -175,8 +175,7 @@ function addModelsWords(
       ),
       wrap(
         `${one ? "It is" : "Each is"} checked first with one real call on ` +
-          `your Claude plan, about 6 seconds and half a cent` +
-          `${one ? "" : " each"}. If you say no, nothing is checked.`,
+          "your Claude plan and will take about 6 seconds.",
       ),
       wrap(
         "Sites you left on Default at byollm.cloud may start using " +

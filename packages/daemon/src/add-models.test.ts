@@ -182,7 +182,11 @@ describe("byollm services add-models", () => {
     /* Read as a sentence: the terminal wraps it. */
     const all = `${q?.words ?? ""}\n${q?.mustShow ?? ""}`.replace(/\s+/g, " ");
     expect(all).toContain("claude-sonnet and claude-haiku");
-    expect(all).toContain("about 6 seconds and half a cent each");
+    expect(all).toContain(
+      "Each is checked first with one real call on your Claude plan and will take about 6 seconds.",
+    );
+    /* A subscription is not billed by the call: no figure reads as a charge (#76154). */
+    expect(all).not.toMatch(/cent|\$/);
     expect(all).toContain("Sites you left on Default at byollm.cloud");
     expect(all.toLowerCase()).not.toContain("fable");
     expect(all).not.toMatch(/\bopus\b/);
@@ -329,7 +333,7 @@ describe("byollm services add-models", () => {
     });
     expect(again.asked[0]?.words).toBe("Add haiku?");
     expect(again.asked[0]?.mustShow?.replace(/\s+/g, " ")).toContain(
-      "about 6 seconds and half a cent.",
+      "It is checked first with one real call on your Claude plan and will take about 6 seconds.",
     );
     expect(calls).toEqual(["claude-cli:haiku"]);
     expect(result.added).toEqual(["claude-haiku"]);

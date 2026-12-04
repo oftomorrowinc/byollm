@@ -16,7 +16,7 @@ import type { Provenance } from "./provenance.js";
 import { runLogin, type LoginCommand } from "./login.js";
 import { createBackend } from "./backends/index.js";
 import { fileImageProbeStore } from "./images.js";
-import type { Backend } from "./backends/types.js";
+import type { Backend, BackendErrorCode } from "./backends/types.js";
 import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
 import { dirname } from "node:path";
@@ -308,6 +308,8 @@ async function preflightFor(
     }) => Promise<{
       readonly answers: boolean | undefined;
       readonly detail?: string | undefined;
+      /** How the check failed, when it did — #12289. */
+      readonly failure?: BackendErrorCode | undefined;
     }>;
     login?: (command: LoginCommand) => Promise<boolean>;
     ask?: (question: string) => Promise<string>;
@@ -421,6 +423,7 @@ export async function runCli(
     }) => Promise<{
       readonly answers: boolean | undefined;
       readonly detail?: string | undefined;
+      readonly failure?: BackendErrorCode | undefined;
     }>;
     login?: (command: LoginCommand) => Promise<boolean>;
     /** How the preflight asks. Injected so tests are not a TTY. */
@@ -692,6 +695,7 @@ async function commandInstall(
     }) => Promise<{
       readonly answers: boolean | undefined;
       readonly detail?: string | undefined;
+      readonly failure?: BackendErrorCode | undefined;
     }>;
     login?: (command: LoginCommand) => Promise<boolean>;
     ask?: (question: string) => Promise<string>;
@@ -2120,6 +2124,7 @@ async function commandRun(
     }) => Promise<{
       readonly answers: boolean | undefined;
       readonly detail?: string | undefined;
+      readonly failure?: BackendErrorCode | undefined;
     }>;
     login?: (command: LoginCommand) => Promise<boolean>;
     ask?: (question: string) => Promise<string>;

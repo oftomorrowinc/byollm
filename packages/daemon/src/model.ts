@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { BackendId } from "@byollm/protocol";
 import { writeConfig } from "./config.js";
 import { knownModelsFor } from "./known-models.js";
+import type { BackendErrorCode } from "./backends/types.js";
 
 /**
  * `byollm model` — byollm_017 Phase 1.
@@ -94,22 +95,35 @@ export async function showModel(
  * One definition of "answers", shared with `setup`: health first, then the
  * cheapest true call the backend has. A backend with no canary returns
  * `undefined` — not asked, which is not no.
+ *
+ * The check's `failure` code rides along (#12289, under #11174 line 7 ix):
+ * the preflight calls a failed check "signed out" only when the code says
+ * so. Callers that only want yes or no ignore it.
  */
 export function backendVerifier(
   make: (id: BackendId) => {
-    canary?: (model: string) => Promise<{ healthy: boolean; detail?: string }>;
+    canary?: (model: string) => Promise<{
+      healthy: boolean;
+      detail?: string;
+      failure?: BackendErrorCode;
+    }>;
   },
 ) {
   return async (
     id: BackendId,
     candidate: string,
-  ): Promise<{ answers: boolean | undefined; detail?: string | undefined }> => {
+  ): Promise<{
+    answers: boolean | undefined;
+    detail?: string | undefined;
+    failure?: BackendErrorCode | undefined;
+  }> => {
     const backend = make(id);
     if (backend.canary === undefined) return { answers: undefined };
     const proof = await backend.canary(candidate);
     return {
       answers: proof.healthy,
       ...(proof.detail === undefined ? {} : { detail: proof.detail }),
+      ...(proof.failure === undefined ? {} : { failure: proof.failure }),
     };
   };
 }

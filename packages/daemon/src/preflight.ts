@@ -1,3 +1,5 @@
+import { backendDescriptor, type BackendId } from "@byollm/protocol";
+import type { BackendErrorCode } from "./backends/types.js";
 import type { LoadedConfig, ServiceConfig } from "./config.js";
 import { loginCommandFor, loginPlan, type LoginCommand } from "./login.js";
 import { serviceLine } from "./service-line.js";
@@ -30,6 +32,21 @@ import { serviceLine } from "./service-line.js";
  * The cost is one verification per mapped service per human-initiated start,
  * spent at the moment somebody is looking at the answer.
  *
+ * ## One check for each subscription — #12289, under #11174 part 5 B
+ *
+ * The same rule as the daemon's own start check (`detectCapabilities`,
+ * #12049), so one screen does not give two answers. Every `claude-cli`
+ * service on a device runs the same binary with the same sign-in, and the
+ * same for `codex-cli`: the first of each in the config is asked, and once
+ * one answers the rest are not. A failed check is "signed out" only when the
+ * CLI's words say so (`unauthorized`, or no code at all, which is how every
+ * failure read before); then there is one line and one login prompt for the
+ * subscription, never one for each service. Any other failure is that model,
+ * not the account: it gets the `not-answering` line, no prompt and no
+ * remedy, and the next service of the subscription is asked.
+ *
+ * Local and metered backends are each asked, as before.
+ *
  * ## Only for a person at a terminal
  *
  * A supervisor respawning the daemon at logon is not somebody who can answer
@@ -59,23 +76,51 @@ export interface PreflightDeps {
   readonly verify: (config: ServiceConfig) => Promise<{
     readonly answers: boolean | undefined;
     readonly detail?: string | undefined;
+    /** How the check failed — `BackendHealth.failure`, #12049. */
+    readonly failure?: BackendErrorCode | undefined;
   }>;
   readonly login: (command: LoginCommand) => Promise<boolean>;
   /** How each backend says it is signed in, for the remedy in the line. */
   readonly signInFor: (config: ServiceConfig) => string | undefined;
 }
 
+/** Whether a failed check is a sign-in — the runner's rule, #12049. */
+function isSignIn(failure: BackendErrorCode | undefined): boolean {
+  return failure === undefined || failure === "unauthorized";
+}
+
 export async function preflight(deps: PreflightDeps): Promise<void> {
   if (!deps.interactive) return;
 
+  /**
+   * What each subscription has said in this preflight, keyed by backend id.
+   *
+   * - `answered`: a check succeeded, so its other services are not asked.
+   * - `signed-out`: said once, with its one prompt; the others are not asked.
+   * - absent: nothing has answered yet, so the next service is asked.
+   */
+  const subscription = new Map<BackendId, "answered" | "signed-out">();
+
   for (const [service, config] of Object.entries(deps.loaded.config.services)) {
+    const shared = backendDescriptor(config.type).cost === "subscription";
+    if (shared && subscription.has(config.type)) continue;
+
     const proof = await deps.verify(config);
     /**
      * `undefined` is not a failure — it is "there was no way to ask", which
      * is the third state the whole tri-state exists for. A local model server
      * with no canary must not be reported as signed out.
      */
+    if (proof.answers === true && shared) {
+      subscription.set(config.type, "answered");
+    }
     if (proof.answers !== false) continue;
+
+    if (shared && !isSignIn(proof.failure)) {
+      notAnswering(deps, service, config, proof.detail);
+      continue;
+    }
+    if (shared) subscription.set(config.type, "signed-out");
 
     const signIn = deps.signInFor(config);
     const said = serviceLine({
@@ -117,13 +162,49 @@ export async function preflight(deps: PreflightDeps): Promise<void> {
 
     deps.io.err(`  ${command.says}\n\n`);
     await deps.login(command);
+    /* One check again, for the subscription. */
     const again = await deps.verify(config);
+    if (again.answers === true) {
+      if (shared) subscription.set(config.type, "answered");
+      deps.io.err(`  ${service} is signed in.\n`);
+      continue;
+    }
+    if (shared && again.answers === false && !isSignIn(again.failure)) {
+      /* Signed in now, and this model still did not answer: the account is
+         fine, so the rest of the subscription is asked after all. */
+      subscription.delete(config.type);
+      notAnswering(deps, service, config, again.detail);
+      continue;
+    }
     deps.io.err(
-      again.answers === true
-        ? `  ${service} is signed in.\n`
-        : `  ${service} still cannot answer` +
-            (again.detail === undefined ? "" : `: ${again.detail}`) +
-            `\n  Starting anyway — nothing routes to it until it can.\n`,
+      `  ${service} still cannot answer` +
+        (again.detail === undefined ? "" : `: ${again.detail}`) +
+        `\n  Starting anyway — nothing routes to it until it can.\n`,
     );
   }
+}
+
+/**
+ * A model that did not answer its check, on an account that is not signed
+ * out — the daemon's own words for it (service-line.ts, #12049). No prompt,
+ * no sign-in remedy and no plan: nothing here can tell a retired id from a
+ * plan that lacks it from a CLI that is too old.
+ */
+function notAnswering(
+  deps: PreflightDeps,
+  service: string,
+  config: ServiceConfig,
+  detail: string | undefined,
+): void {
+  const said = serviceLine({
+    service,
+    device: deps.device,
+    state: {
+      kind: "not-answering",
+      model: config.model,
+      ...(detail === undefined ? {} : { detail }),
+    },
+  });
+  deps.io.err(`\n  ${said.line}\n`);
+  if (said.detail !== undefined) deps.io.err(`    ${said.detail}\n`);
 }

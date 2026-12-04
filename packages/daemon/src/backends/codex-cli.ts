@@ -291,6 +291,21 @@ function signInRemedy(): string {
   return `run \`${command.argv.join(" ")}\``;
 }
 
+export type Semver = readonly [number, number, number];
+
+/**
+ * `codex-cli 0.172.0` → `[0, 172, 0]` — #12051.
+ *
+ * The first three dotted numbers on the first line. Anything without them is
+ * `undefined`: a version this cannot read is not a version below the floor,
+ * and the reader says which it was.
+ */
+export function parseCodexVersion(text: string): Semver | undefined {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text.trim().split(/\r?\n/)[0] ?? "");
+  if (match === null) return undefined;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
 export class CodexCliBackend implements Backend {
   /**
    * Nothing to read — checked by running it (byollm_021).
@@ -359,13 +374,22 @@ export class CodexCliBackend implements Backend {
           "(npm i -g @openai/codex)",
       };
     }
+    /* The version is kept, parsed — #12051. It was read and thrown away;
+       `byollm services add-models` holds OpenAI's models to a floor of it
+       (#11174 line 7 ii). A line that does not parse is kept as text, and
+       the service is as healthy as it was. */
+    const semver = parseCodexVersion(version);
     // `--version` succeeds whether or not anybody has signed in, so this
     // reports installed rather than ready, and the distinction is deliberate.
     // An unauthenticated CLI exits non-zero with an empty stdout on the first
     // real call, which surfaces as `backend-error` on that job — visible, and
     // attributable. Probing auth here would mean a network round trip on every
     // heartbeat to answer a question the first job answers for free.
-    return { healthy: true, models: [] };
+    return {
+      healthy: true,
+      models: [],
+      version: { text: version, ...(semver === undefined ? {} : { semver }) },
+    };
   }
 
   /**

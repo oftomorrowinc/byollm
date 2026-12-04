@@ -95,6 +95,12 @@ export interface Question {
    * picker's next round. A face may redraw rather than re-introduce it.
    */
   readonly again?: boolean;
+  /**
+   * A heading the terminal prints above `mustShow`, where a question has
+   * one — `services.add-models` (#12051), whose heading names whose models
+   * are offered.
+   */
+  readonly title?: string;
 }
 
 /** Where a conversation speaks, and who answers its questions. */
@@ -262,7 +268,7 @@ const TERMINAL: Readonly<Record<QuestionId, (q: Question) => Layout>> = {
     prompt: `  [${q.default ?? ""}] `,
   }),
   "services.add-models": (q) => ({
-    before: `\nClaude's other models\n\n${q.mustShow ?? ""}`,
+    before: `\n${q.title ?? "Claude's other models"}\n\n${q.mustShow ?? ""}`,
     prompt: `\n  ${q.words} ${yesNoHint(q)} `,
   }),
   "setup.connect": (q) => ({

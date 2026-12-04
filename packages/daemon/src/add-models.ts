@@ -7,9 +7,18 @@ import {
   resolveConfig,
   writeConfig,
 } from "./config.js";
+import {
+  atLeastFloor,
+  CODEX_FLOOR,
+  CODEX_TOO_OLD,
+  readCodexList,
+  type CodexModel,
+  type CodexSource,
+} from "./codex-models.js";
 import type { Face } from "./questions.js";
 import {
   BOTH_KINDS,
+  serviceNameFor,
   uniqueName,
   type ServiceBlock,
   type Verifier,
@@ -69,7 +78,57 @@ export function missingFamilies(
 }
 
 function hasClaude(services: Record<string, ServiceBlock>): boolean {
-  return Object.values(services).some((block) => block["type"] === CLAUDE);
+  return hasBackend(services, CLAUDE);
+}
+
+function hasBackend(
+  services: Record<string, ServiceBlock>,
+  id: BackendId,
+): boolean {
+  return Object.values(services).some((block) => block["type"] === id);
+}
+
+// ── OpenAI's, from Codex's own list ──────────────────────────────────────
+
+const CODEX: BackendId = "codex-cli";
+
+/**
+ * The models in Codex's list that no Codex service on this device runs —
+ * #12051, #11094 part 1 A.
+ *
+ * By id, exactly: a `codex-cli` service whose `model` is the slug counts,
+ * so it is not made twice. No table of which ids matter: the device adds
+ * what Codex lists, and the hub decides what a level means.
+ */
+function missingOpenAIModels(
+  services: Record<string, ServiceBlock>,
+  listed: readonly CodexModel[],
+): CodexModel[] {
+  const have = new Set(
+    Object.values(services)
+      .filter((block) => block["type"] === CODEX)
+      .map((block) => block["model"]),
+  );
+  return listed.filter((model) => !have.has(model.slug));
+}
+
+/**
+ * What `byollm status` names as addable from Codex's list — #11174 line (c).
+ *
+ * Empty with no Codex service, as Claude's is with no Claude service. A
+ * model this device was already refused is left out until the command is
+ * run again.
+ */
+export function addableOpenAIModels(
+  services: Record<string, ServiceBlock>,
+  refusals: Refusals,
+  listed: readonly CodexModel[],
+): CodexModel[] {
+  if (!hasBackend(services, CODEX)) return [];
+  const refused = refusals.refused[CODEX] ?? {};
+  return missingOpenAIModels(services, listed).filter(
+    (model) => !(model.slug in refused),
+  );
 }
 
 // ── the note of what was refused ─────────────────────────────────────────
@@ -152,38 +211,99 @@ const and = (items: readonly string[]): string =>
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
 
+/** One model the command would add, and how it is spoken of. */
+interface Add {
+  readonly backend: BackendId;
+  /** What goes in the config's `model`. */
+  readonly model: string;
+  /** What a person reads: Claude's family, or Codex's `display_name`. */
+  readonly label: string;
+  /** The service name it will have. */
+  readonly name: string;
+}
+
+const PLAN: Partial<Record<BackendId, string>> = {
+  [CLAUDE]: "Claude",
+  [CODEX]: "ChatGPT",
+};
+
 /**
  * The words a person reads before anything is spent on their plan — rule 45.
  *
- * What it adds, by model and by the service name it will have; that each is
- * checked with one real call, and the ruling's figure for it (#10860 point
- * 3); and what changes at byollm.cloud, in general and naming no site
- * (#11174 part 1 A — the decision's own example words, kept as given).
+ * Claude's paragraph is #12050's, unchanged. OpenAI's says how many models
+ * it will check and that each is one real call on the ChatGPT plan
+ * (#12051 point 6), and names each by Codex's own name and the service it
+ * would become. No time is given for Codex: none was measured. With both,
+ * it is one question (#12051 point 6), and the Default paragraph — #11174
+ * part 1 A's words — comes once, last.
  */
-function addModelsWords(
-  adds: readonly { readonly model: string; readonly name: string }[],
-): { readonly words: string; readonly mustShow: string } {
-  const models = adds.map((a) => a.model);
-  const one = adds.length === 1;
-  return {
-    words: `Add ${and(models)}?`,
-    mustShow: [
+function addModelsWords(adds: readonly Add[]): {
+  readonly title: string;
+  readonly words: string;
+  readonly mustShow: string;
+} {
+  const claude = adds.filter((a) => a.backend === CLAUDE);
+  const openai = adds.filter((a) => a.backend === CODEX);
+  const paragraphs: string[] = [];
+  if (claude.length > 0) {
+    const one = claude.length === 1;
+    paragraphs.push(
       wrap(
-        `This adds Claude's ${and(models)} to this device, as ` +
+        `This adds Claude's ${and(claude.map((a) => a.model))} to this device, as ` +
           `${one ? "a service" : "services"} of your own: ` +
-          `${and(adds.map((a) => a.name))}.`,
+          `${and(claude.map((a) => a.name))}.`,
       ),
       wrap(
         `${one ? "It is" : "Each is"} checked first with one real call on ` +
           "your Claude plan and will take about 6 seconds.",
       ),
+    );
+  }
+  if (openai.length > 0) {
+    const one = openai.length === 1;
+    paragraphs.push(
       wrap(
-        "Sites you left on Default at byollm.cloud may start using " +
-          `${one ? "this model" : "these models"} for some of their work. ` +
-          "Sites where you picked a model " +
-          "yourself do not change. byollm.cloud shows what each site will use.",
+        `${claude.length > 0 ? "It also adds" : "This adds"} ` +
+          `${one ? "one" : String(openai.length)} of OpenAI's models from ` +
+          `Codex's list to this device, as ${one ? "a service" : "services"} ` +
+          "of your own:",
+      ) +
+        openai
+          .map((a) =>
+            a.label === a.name
+              ? `    ${a.name}\n`
+              : `    ${a.label}, as ${a.name}\n`,
+          )
+          .join(""),
+      wrap(
+        one
+          ? "It checks that model first, with one real call on your ChatGPT plan."
+          : `It checks those ${String(openai.length)} models first, each with ` +
+              "one real call on your ChatGPT plan.",
       ),
-    ].join("\n"),
+    );
+  }
+  const one = adds.length === 1;
+  paragraphs.push(
+    wrap(
+      "Sites you left on Default at byollm.cloud may start using " +
+        `${one ? "this model" : "these models"} for some of their work. ` +
+        "Sites where you picked a model " +
+        "yourself do not change. byollm.cloud shows what each site will use.",
+    ),
+  );
+  return {
+    title:
+      openai.length === 0
+        ? "Claude's other models"
+        : claude.length === 0
+          ? "OpenAI's models in Codex's list"
+          : "More models",
+    words:
+      adds.length <= 3
+        ? `Add ${and(adds.map((a) => a.label))}?`
+        : `Add these ${String(adds.length)} models?`,
+    mustShow: paragraphs.join("\n"),
   };
 }
 
@@ -204,6 +324,64 @@ function wrap(text: string): string {
 const said = (answer: string): boolean =>
   /^y(es)?$/.test(answer.trim().toLowerCase());
 
+// ── what Codex allows ────────────────────────────────────────────────────
+
+/**
+ * OpenAI's models this device could add, or why none can be — #12051.
+ *
+ * Runs `codex --version` and reads Codex's list (its cache file, then
+ * `codex debug models --bundled`). Neither is a model call, and neither is a
+ * request of byollm's own. Below the floor the list is not even read.
+ */
+async function openAIAdds(
+  codex: CodexSource,
+  services: Record<string, ServiceBlock>,
+): Promise<
+  | { readonly kind: "list"; readonly models: readonly CodexModel[] }
+  | { readonly kind: "stopped"; readonly why: string }
+> {
+  const version = await codex.version();
+  if (version.kind === "absent") {
+    return {
+      kind: "stopped",
+      why:
+        "Codex did not run, so no OpenAI model was checked." +
+        (version.detail === undefined ? "" : `\n${version.detail}`),
+    };
+  }
+  if (version.kind === "unreadable") {
+    /* As before #12051, and saying so: with no version there is no floor to
+       hold it to, and a call below the floor is refused in words that read
+       like a plan problem (#71566). So none is made. */
+    return {
+      kind: "stopped",
+      why:
+        `Could not read Codex's version from "${version.text}", so no ` +
+        `OpenAI model was checked. These models need Codex ${CODEX_FLOOR} ` +
+        "or later.",
+    };
+  }
+  if (!atLeastFloor(version.semver)) {
+    return { kind: "stopped", why: CODEX_TOO_OLD };
+  }
+  const list = await readCodexList(codex);
+  if (list.kind === "unreadable") {
+    return {
+      kind: "stopped",
+      why: "Could not read Codex's list of models, so nothing was added for OpenAI.",
+    };
+  }
+  return { kind: "list", models: missingOpenAIModels(services, list.models) };
+}
+
+/** A note, wrapped as the question is, line by line. */
+function say(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => wrap(line))
+    .join("");
+}
+
 // ── the command ──────────────────────────────────────────────────────────
 
 export interface AddModelsResult {
@@ -221,11 +399,15 @@ export interface AddModelsResult {
  *
  * `restartNote` is false from setup, where no daemon is running yet and the
  * next step starts one; the command prints what `byollm model` prints.
+ *
+ * `codex` is where OpenAI's models come from (#12051). Without it, as from
+ * setup, the command is #12050's: Claude's families only.
  */
 export async function addModels(input: {
   readonly configPath: string;
   readonly io: Face;
   readonly verifier: Verifier;
+  readonly codex?: CodexSource;
   readonly now?: () => Date;
   readonly restartNote?: boolean;
 }): Promise<AddModelsResult> {
@@ -257,30 +439,75 @@ export async function addModels(input: {
     return none(1);
   }
   const services = (config["services"] ?? {}) as Record<string, ServiceBlock>;
+  const withCodex =
+    input.codex !== undefined && hasBackend(services, CODEX)
+      ? input.codex
+      : undefined;
 
-  if (!hasClaude(services)) {
+  if (!hasClaude(services) && withCodex === undefined) {
     io.out(
-      "\nThis device has no Claude service, so there is nothing to add Claude's\n" +
-        "models beside. Turn Claude on first:\n" +
-        "  byollm services manage\n",
+      input.codex === undefined
+        ? "\nThis device has no Claude service, so there is nothing to add Claude's\n" +
+            "models beside. Turn Claude on first:\n" +
+            "  byollm services manage\n"
+        : "\nThis device has no Claude or Codex service, so there is nothing to add\n" +
+            "their models beside. Turn one on first:\n" +
+            "  byollm services manage\n",
     );
     return none(1);
   }
 
-  const missing = missingFamilies(services);
-  if (missing.length === 0) {
-    io.out(
-      `\nThis device already has Claude's ${and(CLAUDE_FAMILIES)}. Nothing to add.\n`,
-    );
-    return none(0);
+  const taken = new Set(Object.keys(services));
+  const adds: Add[] = [];
+  const notes: string[] = [];
+  /** Something stood in the way of a list, so "nothing to add" is not true. */
+  let stopped = false;
+
+  if (hasClaude(services)) {
+    const missing = missingFamilies(services);
+    if (missing.length === 0) {
+      notes.push(`This device already has Claude's ${and(CLAUDE_FAMILIES)}.`);
+    }
+    for (const model of missing) {
+      const name = uniqueName(`claude-${model}`, taken);
+      taken.add(name);
+      adds.push({ backend: CLAUDE, model, label: model, name });
+    }
   }
 
-  const taken = new Set(Object.keys(services));
-  const adds = missing.map((model) => {
-    const name = uniqueName(`claude-${model}`, taken);
-    taken.add(name);
-    return { model, name };
-  });
+  if (withCodex !== undefined) {
+    const openai = await openAIAdds(withCodex, services);
+    if (openai.kind === "stopped") {
+      stopped = true;
+      notes.push(openai.why);
+    } else if (openai.models.length === 0) {
+      notes.push("This device already has every model in Codex's list.");
+    } else {
+      for (const model of openai.models) {
+        const name = uniqueName(serviceNameFor(model.slug), taken);
+        taken.add(name);
+        adds.push({
+          backend: CODEX,
+          model: model.slug,
+          label: model.displayName,
+          name,
+        });
+      }
+    }
+  }
+
+  if (adds.length === 0) {
+    if (withCodex === undefined) {
+      /* #12050's words, kept: Claude alone, all three there. */
+      io.out(`\n${notes.join(" ")} Nothing to add.\n`);
+    } else {
+      io.out(`\n${notes.map(say).join("\n")}\n  Nothing was added.\n`);
+    }
+    return none(stopped ? 1 : 0);
+  }
+  if (withCodex !== undefined && notes.length > 0) {
+    io.out(`\n${notes.map(say).join("\n")}`);
+  }
 
   if (!io.interactive) {
     io.err(
@@ -290,10 +517,11 @@ export async function addModels(input: {
     return none(1);
   }
 
-  const { words, mustShow } = addModelsWords(adds);
+  const { title, words, mustShow } = addModelsWords(adds);
   const answer = await io.answer({
     id: "services.add-models",
     kind: "yes-no",
+    title,
     words,
     mustShow,
     default: "no",
@@ -304,48 +532,61 @@ export async function addModels(input: {
   }
 
   const refusals = await readRefusals(configPath);
-  const claudeRefused = new Map(Object.entries(refusals.refused[CLAUDE] ?? {}));
+  const notesBy = new Map<string, Map<string, { at: string; detail?: string }>>(
+    [CLAUDE, CODEX].map((id) => [
+      id,
+      new Map(Object.entries(refusals.refused[id] ?? {})),
+    ]),
+  );
   const now = input.now ?? (() => new Date());
-  const written: { model: string; name: string }[] = [];
+  const written: Add[] = [];
   const refused: string[] = [];
+  let changedNote = false;
   for (const add of adds) {
-    io.out(`\n  Checking ${add.model} answers on your Claude plan…\n`);
-    const proof = await input.verifier(CLAUDE, add.model);
+    const plan = PLAN[add.backend] ?? add.backend;
+    const noted = notesBy.get(add.backend) ?? new Map();
+    io.out(`\n  Checking ${add.label} answers on your ${plan} plan…\n`);
+    const proof = await input.verifier(add.backend, add.model);
     if (proof.answers === true) {
       written.push(add);
       // A model that answers now is not refused any more, whatever it was.
-      claudeRefused.delete(add.model);
-      io.out(`  ${add.model} answered — adding it as ${add.name}.\n`);
+      if (noted.delete(add.model)) changedNote = true;
+      io.out(`  ${add.label} answered — adding it as ${add.name}.\n`);
       continue;
     }
     refused.push(add.model);
+    changedNote = true;
     const first = proof.detail?.split("\n")[0]?.trim();
-    claudeRefused.set(add.model, {
+    noted.set(add.model, {
       at: now().toISOString(),
       ...(first === undefined || first === "" ? {} : { detail: first }),
     });
     /* "not checked", never "not on your plan" (#10860 point 3): a check that
        got no answer cannot tell an exhausted allowance from a plan that
-       lacks the model, and the CLI's own line is the only cause we have. */
+       lacks the model, and the CLI's own line is the only cause we have.
+       Codex's `model_not_in_accessible_catalog` is no exception: Codex
+       0.149.1 said it of four ids the same plan answered for on 0.172.0
+       (#71566), so it is read as the CLI's words, not as the plan's. */
     io.out(
-      `  ${add.model}: not checked — ` +
+      `  ${add.label}: not checked — ` +
         `${first === undefined || first === "" ? "it did not answer." : first}\n` +
-        `    Nothing was added for ${add.model}. Run \`byollm services add-models\`\n` +
+        `    Nothing was added for ${add.label}. Run \`byollm services add-models\`\n` +
         "    again later to try it again.\n",
     );
   }
 
-  const changedNote =
-    refused.length > 0 ||
-    written.some((w) => refusals.refused[CLAUDE]?.[w.model] !== undefined);
   if (changedNote) {
-    const others = Object.fromEntries(
-      Object.entries(refusals.refused).filter(([id]) => id !== CLAUDE),
-    );
-    if (claudeRefused.size > 0) {
-      others[CLAUDE] = Object.fromEntries(claudeRefused);
+    const next: Record<
+      string,
+      Record<string, { at: string; detail?: string }>
+    > = {};
+    for (const [id, entries] of Object.entries(refusals.refused)) {
+      if (!notesBy.has(id) && entries !== undefined) next[id] = entries;
     }
-    await writeRefusals(configPath, { version: 1, refused: others });
+    for (const [id, entries] of notesBy) {
+      if (entries.size > 0) next[id] = Object.fromEntries(entries);
+    }
+    await writeRefusals(configPath, { version: 1, refused: next });
   }
 
   if (written.length === 0) {
@@ -375,10 +616,10 @@ export async function addModels(input: {
 
   const nextServices: Record<string, ServiceBlock> = { ...services };
   for (const add of written) {
-    /* Nothing about sharing comes from the `claude` service: sharing is the
+    /* Nothing about sharing comes from the existing service: sharing is the
        person's decision for each service, and a new one starts private. */
     nextServices[add.name] = {
-      type: CLAUDE,
+      type: add.backend,
       model: add.model,
       kinds: [...BOTH_KINDS],
       offer: "private",

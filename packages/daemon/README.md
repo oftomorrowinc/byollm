@@ -215,6 +215,19 @@ question after you turn Claude on. `byollm setup --yes`, or a setup with no
 terminal, never asks and never adds. Fable is not offered here; pick it with
 `byollm model claude fable` if you want it.
 
+With a Codex service on the device, the same command also adds the OpenAI
+models in Codex's own list (`~/.codex/models_cache.json`, or what
+`codex debug models --bundled` prints when that file is not there), one
+service per model, named from its id. Only models Codex marks to be listed
+are offered, and a Codex service already on a model counts. Claude's and
+OpenAI's are one question, which says how many models will be checked; each
+is one real call on your ChatGPT plan. These models need Codex 0.172.0 or
+later: below it the command makes no call and says to update with
+`npm i -g @openai/codex`. A model that did not answer is "not checked" with
+Codex's own line, even when Codex says the model is not available to a
+ChatGPT account: an older Codex says that of models the same plan answers
+for.
+
 A job's `kind` selects a route **you defined**, and a job can never name a
 model, a URL, a path or a flag — there is no field on the wire for any of
 them. It cannot name one of your services either: a site declares what it

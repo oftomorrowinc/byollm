@@ -239,6 +239,14 @@ export interface BackendHealth {
    * that is handed a check without one.
    */
   readonly failure?: BackendErrorCode;
+  /**
+   * What `--version` printed, and its three numbers when it has them —
+   * #12051. Only the Codex adapter fills it; absent elsewhere.
+   */
+  readonly version?: {
+    readonly text: string;
+    readonly semver?: readonly [number, number, number];
+  };
 }
 
 /**

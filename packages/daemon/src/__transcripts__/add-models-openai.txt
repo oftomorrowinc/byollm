@@ -1,0 +1,97 @@
+$ byollm services add-models
+
+More models
+
+  This adds Claude's sonnet and haiku to this device, as services of your
+  own: claude-sonnet and claude-haiku.
+
+  Each is checked first with one real call on your Claude plan and will take
+  about 6 seconds.
+
+  It also adds 2 of OpenAI's models from Codex's list to this device, as
+  services of your own:
+    GPT-6.2-Sol, as gpt-6.2-sol
+    GPT-6.2-Astra, as gpt-6.2-astra
+
+  It checks those 2 models first, each with one real call on your ChatGPT
+  plan.
+
+  Sites you left on Default at byollm.cloud may start using these models for
+  some of their work. Sites where you picked a model yourself do not change.
+  byollm.cloud shows what each site will use.
+
+  Add these 4 models? [y/N] y
+
+  Checking sonnet answers on your Claude plan…
+  sonnet answered — adding it as claude-sonnet.
+
+  Checking haiku answers on your Claude plan…
+  haiku answered — adding it as claude-haiku.
+
+  Checking GPT-6.2-Sol answers on your ChatGPT plan…
+  GPT-6.2-Sol answered — adding it as gpt-6.2-sol.
+
+  Checking GPT-6.2-Astra answers on your ChatGPT plan…
+  GPT-6.2-Astra: not checked — the codex CLI failed: ERROR: {"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The 'gpt-6.2-astra' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}
+    Nothing was added for GPT-6.2-Astra. Run `byollm services add-models`
+    again later to try it again.
+
+Wrote <root>/config.json
+  claude-sonnet — sonnet, your own jobs only
+  claude-haiku — haiku, your own jobs only
+  gpt-6.2-sol — gpt-6.2-sol, your own jobs only
+
+  Restart the daemon to pick it up: `byollm start` if it runs in the
+  background, or Ctrl-C and `byollm run` if it is in a terminal.
+
+──── config.json ────
+{
+  "version": 1,
+  "services": {
+    "claude": {
+      "type": "claude-cli",
+      "model": "opus",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "codex": {
+      "type": "codex-cli",
+      "model": "gpt-5.6-terra",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "claude-sonnet": {
+      "type": "claude-cli",
+      "model": "sonnet",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "claude-haiku": {
+      "type": "claude-cli",
+      "model": "haiku",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "gpt-6.2-sol": {
+      "type": "codex-cli",
+      "model": "gpt-6.2-sol",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    }
+  }
+}

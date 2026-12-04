@@ -3,7 +3,13 @@ import { gigabytes } from "./memory-gate.js";
 import { access } from "node:fs/promises";
 import { emphasise, terminalContext } from "./emphasis.js";
 import { backendVerifier, setModel, showModel } from "./model.js";
-import { addableClaudeModels, addModels, readRefusals } from "./add-models.js";
+import {
+  addableClaudeModels,
+  addableOpenAIModels,
+  addModels,
+  readRefusals,
+} from "./add-models.js";
+import { machineCodex, type CodexSource } from "./codex-models.js";
 import { preflight } from "./preflight.js";
 import { HANDED_OFF_SAYS, offerInbox, update } from "./update.js";
 import { realUpdateDeps, type Host } from "./update-deps.js";
@@ -162,7 +168,8 @@ const USAGE = `byollm — run an app's LLM jobs on your own models.
   byollm logs --job <id>      one job's lines, and where it stands
   byollm services             each service: health, who it is offered to, model
   byollm services manage      turn services on and off, and share them
-  byollm services add-models  add Claude's other models as services, after asking
+  byollm services add-models  add Claude's other models, and the OpenAI models
+                              in Codex's list, as services, after asking
   byollm model <svc> <name>   check a model answers, then use it
   byollm offer <service> <scope>  who a service is offered to (private|team)
   byollm budget community     how many jobs other people may run here
@@ -418,6 +425,11 @@ export async function runCli(
      * needs somebody to type.
      */
     interactive?: boolean;
+    /**
+     * This machine's Codex: its version and its list of models — #12051.
+     * Injected so no test runs the real `codex` or reads a real `~/.codex`.
+     */
+    codex?: CodexSource;
     verify?: (config: {
       readonly type: BackendId;
       readonly model: string;
@@ -492,7 +504,7 @@ export async function runCli(
          it always was, so plain `status` returns what it returned. */
       return rest.includes("--json")
         ? commandStatusJson(paths, io, service)
-        : commandStatus(paths, io, service);
+        : commandStatus(paths, io, service, options.codex ?? machineCodex());
     case "log":
       return commandLog(paths, rest, io);
     case "logs":
@@ -534,7 +546,12 @@ export async function runCli(
        * no use for says so and names the one it has.
        */
       if (rest[0] === "add-models") {
-        return commandServicesAddModels(paths, io, rest.slice(1));
+        return commandServicesAddModels(
+          paths,
+          io,
+          rest.slice(1),
+          options.codex ?? machineCodex(),
+        );
       }
       if (rest[0] === "manage") {
         return commandServicesManage(
@@ -558,7 +575,7 @@ export async function runCli(
             `  byollm services                 every service, and the model it runs\n` +
             `  byollm services --probe-images  ask the image services again\n` +
             `  byollm services manage          turn services on and off\n` +
-            `  byollm services add-models      add Claude's other models\n`,
+            `  byollm services add-models      add Claude's and OpenAI's other models\n`,
         );
         return 2;
       }
@@ -3691,6 +3708,7 @@ async function commandStatus(
   paths: DaemonPaths,
   io: CliIo,
   service: ServiceIo,
+  codex: CodexSource,
 ): Promise<ExitCode> {
   const { loaded, configured, ingress, budgets, spend, spentGrants } =
     await context(paths);
@@ -4041,13 +4059,29 @@ async function commandStatus(
    * not keep offering what was just refused.
    */
   if (configured) {
-    const addable = addableClaudeModels(
-      loaded.config.services,
-      await readRefusals(paths.config),
-    );
+    const refusals = await readRefusals(paths.config);
+    const addable = addableClaudeModels(loaded.config.services, refusals);
     if (addable.length > 0) {
       io.out(
         `  + Claude's ${addable.join(", ")} can be added as services of your own\n` +
+          "      byollm services add-models    asks before it checks anything\n",
+      );
+    }
+    /* OpenAI's, from Codex's cache file only — #12051. Status runs no Codex
+       subcommand and makes no call; with no cache file it names none, and
+       the command is where the version and the fallback are asked. */
+    const hasCodex = Object.values(loaded.config.services).some(
+      (block) => block.type === "codex-cli",
+    );
+    const listed = hasCodex ? await codex.cached() : undefined;
+    const openai =
+      listed === undefined
+        ? []
+        : addableOpenAIModels(loaded.config.services, refusals, listed);
+    if (openai.length > 0) {
+      io.out(
+        `  + ${String(openai.length)} of OpenAI's models in Codex's list can be added as services of your own:\n` +
+          `      ${openai.map((m) => m.slug).join(", ")}\n` +
           "      byollm services add-models    asks before it checks anything\n",
       );
     }
@@ -5426,6 +5460,7 @@ async function commandServicesAddModels(
   paths: DaemonPaths,
   io: CliIo,
   rest: readonly string[],
+  codex: CodexSource,
 ): Promise<ExitCode> {
   if (rest.length > 0) {
     io.err(
@@ -5451,6 +5486,7 @@ async function commandServicesAddModels(
         installed: true,
         ...(await proves(id, model)),
       }),
+      codex,
     });
     return result.code;
   } catch (error) {

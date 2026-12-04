@@ -42,6 +42,7 @@ export const QUESTION_IDS = [
   "services.share",
   "services.cap",
   "services.default",
+  "services.add-models",
   "setup.connect",
   "setup.start",
 ] as const;
@@ -118,6 +119,16 @@ export interface Face {
    * the row's state is part of what they choose from.
    */
   readonly named?: readonly string[];
+  /**
+   * A person at a terminal is answering — #12050.
+   *
+   * Setup asks one question only of them: whether to add Claude's other
+   * models, which spends a real call per model. `--yes` never asks it
+   * (#10374's ruling on `--yes`; #11094 part 4 B, nothing is added until the
+   * person asks on the device), and `--json` leaves it to the window, which
+   * offers it when it exists.
+   */
+  readonly terminal?: boolean;
 }
 
 /**
@@ -250,6 +261,10 @@ const TERMINAL: Readonly<Record<QuestionId, (q: Question) => Layout>> = {
         .join(""),
     prompt: `  [${q.default ?? ""}] `,
   }),
+  "services.add-models": (q) => ({
+    before: `\nClaude's other models\n\n${q.mustShow ?? ""}`,
+    prompt: `\n  ${q.words} ${yesNoHint(q)} `,
+  }),
   "setup.connect": (q) => ({
     before: "",
     prompt: `\n  ${q.words} ${yesNoHint(q)} `,
@@ -307,6 +322,7 @@ export function terminalFace(io: LineIo): Face {
     get interactive() {
       return io.interactive;
     },
+    terminal: true,
     answer(question) {
       const layout = TERMINAL[question.id](question);
       if (layout.before !== "") io.out(layout.before);
@@ -431,6 +447,10 @@ const UNATTENDED: Readonly<
     }
     return named.value;
   },
+  /* Never reached: setup asks it only of a person at a terminal (#11094
+     part 4 B, #10374), and the command has no --yes. Enter is its default,
+     which is no, so a --yes that somehow reached it would spend nothing. */
+  "services.add-models": ENTER,
   "setup.connect": ENTER,
   "setup.start": ENTER,
 };

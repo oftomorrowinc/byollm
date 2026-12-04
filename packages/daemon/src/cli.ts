@@ -3,6 +3,7 @@ import { gigabytes } from "./memory-gate.js";
 import { access } from "node:fs/promises";
 import { emphasise, terminalContext } from "./emphasis.js";
 import { backendVerifier, setModel, showModel } from "./model.js";
+import { addableClaudeModels, addModels, readRefusals } from "./add-models.js";
 import { preflight } from "./preflight.js";
 import { HANDED_OFF_SAYS, offerInbox, update } from "./update.js";
 import { realUpdateDeps, type Host } from "./update-deps.js";
@@ -161,6 +162,7 @@ const USAGE = `byollm — run an app's LLM jobs on your own models.
   byollm logs --job <id>      one job's lines, and where it stands
   byollm services             each service: health, who it is offered to, model
   byollm services manage      turn services on and off, and share them
+  byollm services add-models  add Claude's other models as services, after asking
   byollm model <svc> <name>   check a model answers, then use it
   byollm offer <service> <scope>  who a service is offered to (private|team)
   byollm budget community     how many jobs other people may run here
@@ -531,6 +533,9 @@ export async function runCli(
        * mange`), and the same rule closes it: a verb handed arguments it has
        * no use for says so and names the one it has.
        */
+      if (rest[0] === "add-models") {
+        return commandServicesAddModels(paths, io, rest.slice(1));
+      }
       if (rest[0] === "manage") {
         return commandServicesManage(
           paths,
@@ -552,7 +557,8 @@ export async function runCli(
             `${rest.map((arg) => JSON.stringify(arg)).join(" ")}.\n\n` +
             `  byollm services                 every service, and the model it runs\n` +
             `  byollm services --probe-images  ask the image services again\n` +
-            `  byollm services manage          turn services on and off\n`,
+            `  byollm services manage          turn services on and off\n` +
+            `  byollm services add-models      add Claude's other models\n`,
         );
         return 2;
       }
@@ -4027,6 +4033,27 @@ async function commandStatus(
   }
 
   /**
+   * Claude's models this device could add — #11094 part 4 B, #11174 line (c).
+   *
+   * Named, with the command, and only named: nothing is added until the
+   * person runs it. A model the command already checked and got no answer
+   * for is left out (`refused-models.json`, beside the config), so this does
+   * not keep offering what was just refused.
+   */
+  if (configured) {
+    const addable = addableClaudeModels(
+      loaded.config.services,
+      await readRefusals(paths.config),
+    );
+    if (addable.length > 0) {
+      io.out(
+        `  + Claude's ${addable.join(", ")} can be added as services of your own\n` +
+          "      byollm services add-models    asks before it checks anything\n",
+      );
+    }
+  }
+
+  /**
    * Who can use this device — and the honest admission that this device does
    * not know.
    *
@@ -5380,6 +5407,52 @@ async function commandServicesManage(
   );
   try {
     return await manageWith(paths, io, terminal, signal, env);
+  } catch (error) {
+    return endedOrThrow(error, io);
+  } finally {
+    terminal.close();
+  }
+}
+
+/**
+ * `byollm services add-models` — #12050, rule 34, ruled on #11174 line 7 i.
+ *
+ * Beside `services manage`, and as thin. The work is `add-models.ts`'s, and
+ * setup asks the same question through the same function. Each model is
+ * checked with the call `byollm model` makes — the backend's canary, through
+ * `backendFor` — before it is written.
+ */
+async function commandServicesAddModels(
+  paths: DaemonPaths,
+  io: CliIo,
+  rest: readonly string[],
+): Promise<ExitCode> {
+  if (rest.length > 0) {
+    io.err(
+      `byollm services add-models takes no arguments, and got ` +
+        `${rest.map((arg) => JSON.stringify(arg)).join(" ")}.\n`,
+    );
+    return 2;
+  }
+  const terminal = terminalIo(
+    (text) => {
+      io.out(text);
+    },
+    (text) => {
+      io.err(text);
+    },
+  );
+  const proves = backendVerifier((id) => backendFor({ type: id }));
+  try {
+    const result = await addModels({
+      configPath: paths.config,
+      io: terminalFace(terminal),
+      verifier: async (id, model) => ({
+        installed: true,
+        ...(await proves(id, model)),
+      }),
+    });
+    return result.code;
   } catch (error) {
     return endedOrThrow(error, io);
   } finally {

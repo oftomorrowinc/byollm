@@ -213,7 +213,8 @@ describe("the two questions at the end", () => {
     const ran: string[][] = [];
     const result = await runSetup(
       paths,
-      answering(["studio", "1", "", "n"]),
+      /* The "n" after the picker declines Claude's other models (#12050). */
+      answering(["studio", "1", "", "n", "n"]),
       onlyClaude,
       noServers,
       working,
@@ -237,7 +238,7 @@ describe("the two questions at the end", () => {
     const ran: string[][] = [];
     const result = await runSetup(
       paths,
-      answering(["studio", "1", "", "y", "n"]),
+      answering(["studio", "1", "", "n", "y", "n"]),
       onlyClaude,
       noServers,
       working,

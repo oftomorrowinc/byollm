@@ -383,6 +383,10 @@ const RECORDED_RUNNING = [
   "  studio",
   "      qwen  (openai-http)",
   "      private (only you) · answers llm.generate · your default for llm.generate",
+  /* #12050: a Claude service on sonnet lacks opus and haiku, and status names
+     them with the command (#11094 part 4 B). */
+  "  + Claude's opus, haiku can be added as services of your own",
+  "      byollm services add-models    asks before it checks anything",
   "",
   "who can use this device",
   "  you, always",

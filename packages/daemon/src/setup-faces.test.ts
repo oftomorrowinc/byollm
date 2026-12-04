@@ -423,7 +423,10 @@ describe("--yes checks only the subscriptions it was given by name", () => {
     const byPerson: string[] = [];
     await (
       await setupOn(
-        terminalOf(SCRIPT),
+        /* A person is also asked whether to add Claude's other models
+           (#12050); --json is not, so the person's script has one more
+           Enter, which is no — and a no makes no call. */
+        terminalOf(["", "1", "", "", "", ""]),
         { clis: ["claude-cli"], probe: nothingServing },
         byPerson,
       )

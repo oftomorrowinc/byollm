@@ -127,6 +127,31 @@ Wrote <root>/config.json
   qwen3-8b — your team may use it
   glm-5.2-cloud — your team may use it, up to $2.50 a day
 
+Claude's other models
+
+  This adds Claude's sonnet and haiku to this device, as services of your
+  own: claude-sonnet and claude-haiku.
+
+  Each is checked first with one real call on your Claude plan, about 6
+  seconds and half a cent each. If you say no, nothing is checked.
+
+  Sites you left on Default at byollm.cloud may start using these models for
+  some of their work. Sites where you picked a model yourself do not change.
+  byollm.cloud shows what each site will use.
+
+  Add sonnet and haiku? [y/N] y
+
+  Checking sonnet answers on your Claude plan…
+  sonnet answered — adding it as claude-sonnet.
+
+  Checking haiku answers on your Claude plan…
+  haiku: not checked — Claude usage limit reached. Your limit resets at 4pm.
+    Nothing was added for haiku. Run `byollm services add-models`
+    again later to try it again.
+
+Wrote <root>/config.json
+  claude-sonnet — sonnet, your own jobs only
+
   Connect to byollm.cloud? [Y/n] y
 
   Start byollm now and keep it running across restarts? [Y/n] 
@@ -178,6 +203,15 @@ Wrote <root>/config.json
         "acknowledged": true,
         "dailyCapCents": 250
       }
+    },
+    "claude-sonnet": {
+      "type": "claude-cli",
+      "model": "sonnet",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
     }
   },
   "defaults": {

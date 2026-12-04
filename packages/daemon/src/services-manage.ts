@@ -487,7 +487,7 @@ export function serviceNameFor(model: string): string {
  * `qwen3:8b` on Ollama and on LM Studio are two services and one name, and a
  * plain assignment would keep whichever was written second.
  */
-function uniqueName(base: string, taken: Iterable<string>): string {
+export function uniqueName(base: string, taken: Iterable<string>): string {
   const used = new Set(taken);
   if (!used.has(base)) return base;
   for (let n = 2; ; n += 1) {
@@ -630,7 +630,7 @@ const yesNo = (answer: string, fallback: boolean): boolean => {
  * shim and all. The canary is the second question and the cheapest true call
  * the backend has: one token, to learn whether the credentials are live.
  */
-async function detect(id: BackendId, model: string): Promise<Detected> {
+export async function detect(id: BackendId, model: string): Promise<Detected> {
   try {
     const backend = createBackend(id, {});
     const health = await backend.health();

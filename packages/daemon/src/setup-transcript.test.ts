@@ -231,6 +231,7 @@ describe("setup's transcript is the same as before the questions became records"
       "abc", // cap: not an amount
       "2.50", // cap
       "2", // default service
+      "y", // Claude's other models: yes (#12050)
       "y", // connect
       "", // start
     ]);
@@ -249,6 +250,15 @@ describe("setup's transcript is the same as before the questions became records"
         "claude-cli:opus": [
           { installed: true, answers: false, detail: "Not logged in." },
           { installed: true, answers: false, detail: "Still not." },
+        ],
+        /* #12050: sonnet answers, and haiku's allowance has run out. */
+        "claude-cli:haiku": [
+          {
+            installed: true,
+            answers: false,
+            detail:
+              "Claude usage limit reached. Your limit resets at 4pm.\nmore",
+          },
         ],
         "codex-cli:9": [
           { installed: true, answers: false, detail: "model 9 not found" },
@@ -366,6 +376,7 @@ describe("setup's transcript is the same as before the questions became records"
       "", // picker: done
       "y", // claude sign-in: yes
       "y", // round two: yes, and now it answers
+      "n", // Claude's other models: no (#12050)
       "", // connect
     ]);
     const result = await runSetup(
@@ -400,8 +411,9 @@ describe("setup's transcript is the same as before the questions became records"
 
   it("paired, and no to starting; and paired with a start that fails", async () => {
     for (const [name, answers, started] of [
-      ["paired-not-started", ["", "1", "", "y", "n"], 0],
-      ["paired-start-fails", ["", "1", "", "y", "y"], 1],
+      /* The "n" after the picker declines Claude's other models (#12050). */
+      ["paired-not-started", ["", "1", "", "n", "y", "n"], 0],
+      ["paired-start-fails", ["", "1", "", "n", "y", "y"], 1],
     ] as const) {
       const p = await paths();
       await homeWith(p.root, undefined);
@@ -531,6 +543,7 @@ describe("added after the first recording, recorded against the same pre-change 
       "1", // picker: claude too
       "", // picker: done
       "", // default service: the offered one
+      "", // Claude's other models: Enter, which is no (#12050)
       "n", // connect: no
     ]);
     await runSetup(

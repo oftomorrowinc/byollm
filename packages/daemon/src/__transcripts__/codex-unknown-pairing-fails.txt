@@ -57,6 +57,21 @@ Someone else's terms are not yours to lend.
 Wrote <root>/config.json
   claude — your own jobs only
 
+Claude's other models
+
+  This adds Claude's sonnet and haiku to this device, as services of your
+  own: claude-sonnet and claude-haiku.
+
+  Each is checked first with one real call on your Claude plan, about 6
+  seconds and half a cent each. If you say no, nothing is checked.
+
+  Sites you left on Default at byollm.cloud may start using these models for
+  some of their work. Sites where you picked a model yourself do not change.
+  byollm.cloud shows what each site will use.
+
+  Add sonnet and haiku? [y/N] n
+  Nothing was checked, and nothing was added.
+
   Connect to byollm.cloud? [Y/n] 
 
   Pairing did not finish. Nothing else was changed — try again with:

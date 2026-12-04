@@ -303,7 +303,8 @@ describe("the smaller decisions", () => {
     // would name the device "" and nobody would notice until it appeared on
     // somebody's devices page.
     const p = await paths();
-    const io = scripted(["", "1", "", "n"]);
+    /* The first "n" declines Claude's other models (#12050). */
+    const io = scripted(["", "1", "", "n", "n"]);
     await runSetup(p, io, machineWith(["claude-cli"]), noServers, answersFine);
     expect(io.transcript()).toContain("byollm connect --name");
     expect(io.transcript()).not.toContain('--name ""');
@@ -313,7 +314,7 @@ describe("the smaller decisions", () => {
     const previous = process.env["BYOLLM_LABEL"];
     process.env["BYOLLM_LABEL"] = "studio-rig";
     try {
-      const io = scripted(["", "1", "", "n"]);
+      const io = scripted(["", "1", "", "n", "n"]);
       await runSetup(
         await paths(),
         io,

@@ -1,6 +1,8 @@
 import { createInterface } from "node:readline";
+import { addModels } from "./add-models.js";
 import type { LoginCommand } from "./login.js";
 import {
+  detect,
   detectInstalled,
   manageServices,
   readExistingConfig,
@@ -218,6 +220,30 @@ export async function runSetup(
   }
 
   io.out(`\nWrote ${paths.config}\n${summarise(outcome).join("\n")}\n`);
+
+  /**
+   * Claude's other models, when a person at a terminal turned Claude on —
+   * #12050, rule 34, ruled on #11094 part 4 B and #10374.
+   *
+   * The same one question `byollm services add-models` asks, and the same
+   * code: nothing is checked before the yes, and its default is no. `--yes`
+   * and `--json` never reach it ({@link Face.terminal}), and a setup with no
+   * terminal stopped at the top of this function.
+   */
+  const claudeOn = outcome.enabled.some(
+    (name) =>
+      (outcome.services[name] as { type?: unknown } | undefined)?.type ===
+      "claude-cli",
+  );
+  if (claudeOn && io.terminal === true && io.named === undefined) {
+    const more = await addModels({
+      configPath: paths.config,
+      io,
+      verifier: verifier ?? detect,
+      restartNote: false,
+    });
+    enabled.push(...more.added);
+  }
 
   /**
    * The wizard finishes the job — ruled 2026-09-01, after two onboardings.

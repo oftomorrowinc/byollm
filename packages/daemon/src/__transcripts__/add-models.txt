@@ -1,0 +1,93 @@
+$ byollm services add-models
+
+Claude's other models
+
+  This adds Claude's sonnet and haiku to this device, as services of your
+  own: claude-sonnet and claude-haiku.
+
+  Each is checked first with one real call on your Claude plan, about 6
+  seconds and half a cent each. If you say no, nothing is checked.
+
+  Sites you left on Default at byollm.cloud may start using these models for
+  some of their work. Sites where you picked a model yourself do not change.
+  byollm.cloud shows what each site will use.
+
+  Add sonnet and haiku? [y/N] y
+
+  Checking sonnet answers on your Claude plan…
+  sonnet answered — adding it as claude-sonnet.
+
+  Checking haiku answers on your Claude plan…
+  haiku: not checked — Claude usage limit reached. Your limit resets at 4pm.
+    Nothing was added for haiku. Run `byollm services add-models`
+    again later to try it again.
+
+Wrote <root>/config.json
+  claude-sonnet — sonnet, your own jobs only
+  A job that names no service still goes to claude.
+
+  Restart the daemon to pick it up: `byollm start` if it runs in the
+  background, or Ctrl-C and `byollm run` if it is in a terminal.
+
+$ byollm services add-models    (the next day)
+
+Claude's other models
+
+  This adds Claude's haiku to this device, as a service of your own:
+  claude-haiku.
+
+  It is checked first with one real call on your Claude plan, about 6
+  seconds and half a cent. If you say no, nothing is checked.
+
+  Sites you left on Default at byollm.cloud may start using this model for
+  some of their work. Sites where you picked a model yourself do not change.
+  byollm.cloud shows what each site will use.
+
+  Add haiku? [y/N] y
+
+  Checking haiku answers on your Claude plan…
+  haiku answered — adding it as claude-haiku.
+
+Wrote <root>/config.json
+  claude-haiku — haiku, your own jobs only
+
+  Restart the daemon to pick it up: `byollm start` if it runs in the
+  background, or Ctrl-C and `byollm run` if it is in a terminal.
+
+──── config.json ────
+{
+  "version": 1,
+  "services": {
+    "claude": {
+      "type": "claude-cli",
+      "model": "opus",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "claude-sonnet": {
+      "type": "claude-cli",
+      "model": "sonnet",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    },
+    "claude-haiku": {
+      "type": "claude-cli",
+      "model": "haiku",
+      "kinds": [
+        "llm.generate",
+        "llm.chat"
+      ],
+      "offer": "private"
+    }
+  },
+  "defaults": {
+    "llm.generate": "claude",
+    "llm.chat": "claude"
+  }
+}

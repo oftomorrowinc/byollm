@@ -193,6 +193,28 @@ You do not have to write any of this by hand. `byollm services manage` asks
 what this machine has and writes the file for you, and it is safe to re-run:
 it shows what is already there.
 
+### Claude's other models
+
+Setup gives Claude one service, `claude`, on `opus`. If you want a site's
+levels to have more to choose between, `byollm services add-models` adds
+Claude's `sonnet` and `haiku` as services of your own (`claude-sonnet`,
+`claude-haiku`), or whichever of opus, sonnet and haiku this device does not
+run yet. It asks first, and nothing is spent until you say yes. Each model
+is then checked with one real call on your Claude plan (about 6 seconds and
+half a cent), and only one that answers is written. A new service is
+private: sharing is decided per service, with `byollm offer`. A job that
+names no service still goes to `claude`. A running daemon picks the new
+services up when it next starts.
+
+A model whose check did not answer is "not checked", with Claude Code's own
+line. That is not a statement about your plan: an allowance that ran out a
+minute earlier looks the same. It is noted in `~/.byollm/refused-models.json`
+so `byollm status` stops offering it, and run the command again later to try
+it again; the note clears when it answers. `byollm setup` asks the same
+question after you turn Claude on. `byollm setup --yes`, or a setup with no
+terminal, never asks and never adds. Fable is not offered here; pick it with
+`byollm model claude fable` if you want it.
+
 A job's `kind` selects a route **you defined**, and a job can never name a
 model, a URL, a path or a flag — there is no field on the wire for any of
 them. It cannot name one of your services either: a site declares what it

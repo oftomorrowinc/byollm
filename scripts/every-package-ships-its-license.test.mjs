@@ -285,7 +285,14 @@ describe("the real workspace, on every platform", () => {
     }
     expect(code, out).toBe(0);
     expect(out).toMatch(/All \d+ publishable packages carry the root LICENSE/u);
-  });
+    /**
+     * The budget is the pack's, not the unit project's 5s. Packing every
+     * publishable package takes about 4s on an idle machine, so under a full
+     * parallel `verify` it ran past 5s and failed a landing (#12052, #76534)
+     * while the `execFileSync` above still had 115s to go. The test now waits
+     * as long as the child it starts is allowed to run, plus a margin.
+     */
+  }, 130_000);
 });
 
 describe("when the packer is not there at all", () => {
